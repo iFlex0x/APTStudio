@@ -1,0 +1,224 @@
+// Copyright (c) 2026 iFlex0x
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Numerics;
+using AptStudio.Core.Meshes;
+using AptStudio.Core.Textures;
+
+namespace AptStudio.Desktop;
+
+internal sealed record SurfaceTextureSource(
+    MeshSurface Surface,
+    IReadOnlyList<DecodedTexture?> Textures);
+
+// Per-triangle texture binding for the software previews. Draws keep their own
+// texture, so adjacent groups never share a sample.
+internal sealed class SurfaceTextures
+{
+    private readonly Vector2[] _uvs;
+    private readonly DecodedTexture?[] _triangles;
+
+    private SurfaceTextures(Vector2[] uvs, int indexCount, DecodedTexture?[] triangles)
+    {
+        _uvs = uvs;
+        IndexCount = indexCount;
+        _triangles = triangles;
+    }
+
+    public int VertexCount => _uvs.Length;
+
+    public int IndexCount { get; }
+
+    public static SurfaceTextures? Create(SurfaceTextureSource? source) =>
+        source is null ? null : Create(source.Surface, source.Textures);
+
+    public static SurfaceTextures? Create(
+        MeshSurface? surface,
+        IReadOnlyList<DecodedTexture?>? textures)
+    {
+        if (surface is null || textures is null || textures.Count == 0)
+        {
+            return null;
+        }
+
+        MeshGeometry geometry = surface.Geometry;
+        if (surface.Uvs.Length < geometry.Positions.Length || geometry.Indices.Length < 3)
+        {
+            return null;
+        }
+
+        DecodedTexture?[] triangleTextures = new DecodedTexture?[geometry.Indices.Length / 3];
+        bool any = false;
+        int draws = Math.Min(surface.Draws.Count, textures.Count);
+        for (int draw = 0; draw < draws; draw++)
+        {
+            DecodedTexture? texture = textures[draw];
+            if (texture is not { Width: > 0, Height: > 0 }
+                || texture.Rgba.LongLength < (long)texture.Width * texture.Height * 4)
+            {
+                continue;
+            }
+
+            MeshDraw range = surface.Draws[draw];
+            long first = Math.Max(range.IndexOffset, 0) / 3L;
+            long end = Math.Min(
+                (long)range.IndexOffset + range.IndexCount,
+                geometry.Indices.Length) / 3L;
+            for (long triangle = first; triangle < end; triangle++)
+            {
+                triangleTextures[triangle] = texture;
+                any = true;
+            }
+        }
+
+        return any
+            ? new SurfaceTextures(surface.Uvs, geometry.Indices.Length, triangleTextures)
+            : null;
+    }
+
+    public SurfaceTriangle Triangle(
+        int triangle,
+        int i0,
+        int i1,
+        int i2,
+        ReadOnlySpan<float> inverseW)
+    {
+        if ((uint)triangle >= (uint)_triangles.Length)
+        {
+            return SurfaceTriangle.Shaded;
+        }
+
+        return SurfaceTriangle.Create(_uvs, i0, i1, i2, inverseW, _triangles[triangle]);
+    }
+}
+
+// One triangle of perspective-correct UV sampling. The rasterizer hands over
+// screen barycentrics only; reciprocal clip W is applied here.
+internal readonly struct SurfaceTriangle
+{
+    public static readonly SurfaceTriangle Shaded = default;
+
+    private readonly DecodedTexture? _texture;
+    private readonly float _u0;
+    private readonly float _v0;
+    private readonly float _u1;
+    private readonly float _v1;
+    private readonly float _u2;
+    private readonly float _v2;
+    private readonly float _w0;
+    private readonly float _w1;
+    private readonly float _w2;
+
+    private SurfaceTriangle(
+        DecodedTexture texture,
+        float u0,
+        float v0,
+        float u1,
+        float v1,
+        float u2,
+        float v2,
+        float w0,
+        float w1,
+        float w2)
+    {
+        _texture = texture;
+        _u0 = u0;
+        _v0 = v0;
+        _u1 = u1;
+        _v1 = v1;
+        _u2 = u2;
+        _v2 = v2;
+        _w0 = w0;
+        _w1 = w1;
+        _w2 = w2;
+    }
+
+    public bool IsTextured => _texture is not null;
+
+    public static SurfaceTriangle Create(
+        ReadOnlySpan<Vector2> uvs,
+        int i0,
+        int i1,
+        int i2,
+        ReadOnlySpan<float> inverseW,
+        DecodedTexture? texture)
+    {
+        if (texture is not { Width: > 0, Height: > 0 }
+            || texture.Rgba.LongLength < (long)texture.Width * texture.Height * 4
+            || (uint)i0 >= (uint)uvs.Length
+            || (uint)i1 >= (uint)uvs.Length
+            || (uint)i2 >= (uint)uvs.Length
+            || (uint)i0 >= (uint)inverseW.Length
+            || (uint)i1 >= (uint)inverseW.Length
+            || (uint)i2 >= (uint)inverseW.Length)
+        {
+            return Shaded;
+        }
+
+        Vector2 p0 = uvs[i0];
+        Vector2 p1 = uvs[i1];
+        Vector2 p2 = uvs[i2];
+        float w0 = inverseW[i0];
+        float w1 = inverseW[i1];
+        float w2 = inverseW[i2];
+        if (!Finite(p0) || !Finite(p1) || !Finite(p2)
+            || !Positive(w0) || !Positive(w1) || !Positive(w2))
+        {
+            return Shaded;
+        }
+
+        return new SurfaceTriangle(
+            texture,
+            p0.X * w0, p0.Y * w0,
+            p1.X * w1, p1.Y * w1,
+            p2.X * w2, p2.Y * w2,
+            w0, w1, w2);
+    }
+
+    public bool TrySample(float l0, float l1, float l2, out int color)
+    {
+        color = 0;
+        DecodedTexture? texture = _texture;
+        if (texture is null)
+        {
+            return false;
+        }
+
+        float weight = (l0 * _w0) + (l1 * _w1) + (l2 * _w2);
+        if (!(weight > 0f) || !float.IsFinite(weight))
+        {
+            return false;
+        }
+
+        float u = ((l0 * _u0) + (l1 * _u1) + (l2 * _u2)) / weight;
+        float v = ((l0 * _v0) + (l1 * _v1) + (l2 * _v2)) / weight;
+        if (!float.IsFinite(u) || !float.IsFinite(v))
+        {
+            return false;
+        }
+
+        int x = Wrap(u, texture.Width);
+        int y = Wrap(v, texture.Height);
+        int at = ((y * texture.Width) + x) * 4;
+        byte[] rgba = texture.Rgba;
+        color = unchecked((int)0xFF000000)
+            | (rgba[at] << 16)
+            | (rgba[at + 1] << 8)
+            | rgba[at + 2];
+        return true;
+    }
+
+    // Nearest texel with floor wrap, so negative UVs tile like the game does.
+    internal static int Wrap(float coordinate, int size)
+    {
+        float tiled = coordinate - MathF.Floor(coordinate);
+        int texel = (int)(tiled * size);
+        return texel >= size ? size - 1 : texel;
+    }
+
+    private static bool Finite(Vector2 uv) =>
+        float.IsFinite(uv.X) && float.IsFinite(uv.Y);
+
+    private static bool Positive(float value) =>
+        value > 0f && float.IsFinite(value);
+}
