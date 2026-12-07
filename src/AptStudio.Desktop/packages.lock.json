@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0-windows7.0": {
+      "NVorbis": {
+        "type": "Direct",
+        "requested": "[0.10.5, 0.10.5]",
+        "resolved": "0.10.5",
+        "contentHash": "o+IptCG4Avze39HrGeztC+xIp6fOOwGVAwkoa1J++4Ji1WmZ+KIKlFl5wsgxsXqBkmdpfs/vFSUproiLKYa2bw=="
+      },
+      "BCnEncoder.Net": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "DJhHJiBJKXUXxlkkrv74ckzJb3wYxqIAZHjXD9G76kpsD0YyJOmqtNufHWEuJe0eH0tB1tCZn80/3JV2UVP7yQ==",
+        "dependencies": {
+          "CommunityToolkit.HighPerformance": "8.4.0"
+        }
+      },
+      "CommunityToolkit.HighPerformance": {
+        "type": "Transitive",
+        "resolved": "8.4.0",
+        "contentHash": "flxspiBs0G/0GMp7IK2J2ijV9bTG6hEwFc/z6ekHqB6nwRJ4Ry2yLdx+TkbCUYFCl4XhABkAwomeKbT6zM2Zlg=="
+      },
+      "K4os.Compression.LZ4": {
+        "type": "Transitive",
+        "resolved": "1.3.8",
+        "contentHash": "LhwlPa7c1zs1OV2XadMtAWdImjLIsqFJPoRcIWAadSRn0Ri1DepK65UbWLPmt4riLqx2d40xjXRk0ogpqNtK7g=="
+      },
+      "Ww2Ogg.Core": {
+        "type": "Transitive",
+        "resolved": "1.0.0",
+        "contentHash": "FW0/sYPZQB09STjMFcga6kjv/xvXR8OXmhe0VDD+lT5LIfnC4X2Th+6fK8N75WxA9ZYQ7Fqs80FPNkPL+TFTaQ==",
+        "dependencies": {
+          "NVorbis": "0.10.5"
+        }
+      },
+      "aptstudio.core": {
+        "type": "Project",
+        "dependencies": {
+          "BCnEncoder.Net": "[2.3.0, 2.3.0]",
+          "K4os.Compression.LZ4": "[1.3.8, 1.3.8]",
+          "Ww2Ogg.Core": "[1.0.0, 1.0.0]"
+        }
+      }
+    }
+  }
+}
