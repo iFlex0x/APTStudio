@@ -59,11 +59,6 @@ public sealed class SkeletonBodyResolver
         }
     }
 
-    public IReadOnlyList<SkeletonEntry> Find(ulong nameHash) =>
-        _byHash.TryGetValue(nameHash, out IReadOnlyList<Occurrence>? occurrences)
-            ? occurrences.SelectMany(occurrence => occurrence.Rows).ToList().AsReadOnly()
-            : Array.Empty<SkeletonEntry>();
-
     public SkeletonBodyResolution Resolve(
         ulong nameHash,
         CancellationToken cancellationToken = default)

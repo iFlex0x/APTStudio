@@ -51,7 +51,6 @@ internal sealed class AssetGalleryView : Control
     private readonly VScrollBar _scroll = new() { Dock = DockStyle.Right };
     private readonly Dictionary<TextureEntry, int> _images = new();
     private readonly SortedSet<int> _selected = [];
-    private readonly Func<TextureEntry, Bitmap?> _decodeThumbnail;
     private ResearchAsset[] _rows = [];
     private ThumbnailCache? _cache;
     private ImageList? _imageList;
@@ -68,20 +67,10 @@ internal sealed class AssetGalleryView : Control
     private ThumbnailFault? _recoveryFault;
 
     internal event Action<string>? Status;
-    internal int RetainedThumbnailCountForTest => _images.Count;
 
     internal AssetGalleryView(ExplorerAppearance appearance, int tileSize)
-        : this(appearance, tileSize, decodeThumbnail: null)
-    {
-    }
-
-    internal AssetGalleryView(
-        ExplorerAppearance appearance,
-        int tileSize,
-        Func<TextureEntry, Bitmap?>? decodeThumbnail)
     {
         _appearance = appearance;
-        _decodeThumbnail = decodeThumbnail ?? ReadThumb;
         _tileSize = Math.Max(80, tileSize);
         SetStyle(
             ControlStyles.AllPaintingInWmPaint
@@ -100,7 +89,6 @@ internal sealed class AssetGalleryView : Control
     internal int ScrollPosition => _scrollY;
     internal event Action<ResearchAsset?>? SelectionChanged;
     internal event Action? OpenRequested;
-    internal int TileSize => _tileSize;
     internal int TileWidth => LogicalToDeviceUnits(_tileSize);
     internal int TileHeight => LogicalToDeviceUnits(_tileSize + 30);
 
@@ -394,7 +382,7 @@ internal sealed class AssetGalleryView : Control
 
     private ThumbnailCache CreateCache()
     {
-        ThumbnailCache cache = new(_decodeThumbnail);
+        ThumbnailCache cache = new(ReadThumb);
         cache.ThumbnailReady += (_, _) => Publish();
         cache.Faulted += (_, fault) =>
         {
@@ -500,8 +488,7 @@ internal sealed class AssetGalleryView : Control
 
         AssetGallery geometry = Geometry;
         (int first, int last) = geometry.Visible(_scrollY);
-        // Bound presentation copies by the visible window. The producer cache has its own
-        // eviction; the gallery ImageList previously kept every tile ever scrolled past.
+        // ImageList owns presentation copies outside the producer's cache budget.
         int visible = Math.Max(1, last - first + 1);
         int limit = Math.Max(96, visible * 4);
         if (_images.Count > limit)

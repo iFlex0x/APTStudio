@@ -14,7 +14,7 @@ internal static class MaterialCommands
     internal static int Materials(CliContext context, string gameRoot, bool rebuild)
     {
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.ExpectedIo(1, () =>
+        return CliErrors.ExpectedIo(() =>
         {
             Stopwatch watch = Stopwatch.StartNew();
             MaterialCatalog materials = MaterialCatalog.Load(profile, rebuild);
@@ -120,9 +120,8 @@ internal static class MaterialCommands
 
             watch.Stop();
             int animation = classes.GetValueOrDefault(MaterialHead.AnimClass);
-            int countedAssetFailures = slots > 0 ? assetFailed : 0;
             context.Output.WriteLine(
-                $"materials: {CliFormat.N(materials.Entries.Count)} (Material_Z {CliFormat.N(materials.Entries.Count - animation)}, MaterialAnim_Z {CliFormat.N(animation)}), archives: {CliFormat.N(materials.Archives.Count)}, slots: {CliFormat.N(slots)}, resolved: {CliFormat.N(resolved)}, ambiguous: {CliFormat.N(ambiguous)}, unresolved: {CliFormat.N(slots - resolved)}, failed: {CliFormat.N(failed + countedAssetFailures)}, dependency issues: {CliFormat.N(dependencyIssues)}, scanned: {CliFormat.N(materials.Scanned)}, cached: {CliFormat.N(materials.Cached)}, {CliFormat.N(watch.ElapsedMilliseconds)} ms");
+                $"materials: {CliFormat.N(materials.Entries.Count)} (Material_Z {CliFormat.N(materials.Entries.Count - animation)}, MaterialAnim_Z {CliFormat.N(animation)}), archives: {CliFormat.N(materials.Archives.Count)}, slots: {CliFormat.N(slots)}, resolved: {CliFormat.N(resolved)}, ambiguous: {CliFormat.N(ambiguous)}, unresolved: {CliFormat.N(slots - resolved)}, failed: {CliFormat.N(failed + assetFailed)}, dependency issues: {CliFormat.N(dependencyIssues)}, scanned: {CliFormat.N(materials.Scanned)}, cached: {CliFormat.N(materials.Cached)}, {CliFormat.N(watch.ElapsedMilliseconds)} ms");
             foreach ((string code, int count) in codes.OrderByDescending(pair => pair.Value).Take(12))
             {
                 context.Output.WriteLine($"  {code,-32} {CliFormat.N(count),8}");
@@ -143,7 +142,7 @@ internal static class MaterialCommands
                 && !partialDependency
                 && CliCatalogFailures.FailedCount(materials.Failures) == 0
                 && resolved == slots
-                && countedAssetFailures == 0 ? 0 : 2;
+                && assetFailed == 0 ? 0 : 2;
         });
     }
 
@@ -151,7 +150,7 @@ internal static class MaterialCommands
     {
         ulong nameHash = CliHash.Require(hashText);
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.Expected(1, () =>
+        return CliErrors.Expected(() =>
         {
             MaterialCatalog materials = MaterialCatalog.Load(profile);
             int materialFailed = CliCatalogFailures.Report(context, materials.Failures);
@@ -192,7 +191,7 @@ internal static class MaterialCommands
                         group.Key, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                     foreach (MaterialEntry entry in group)
                     {
-                         MaterialData material = MaterialDecoder.Read(stream, entry);
+                        MaterialData material = MaterialDecoder.Read(stream, entry);
                         context.Output.WriteLine(
                             $"{Path.GetFileName(entry.ArchivePath)} 0x{entry.NameHash:X16} offset {entry.Offset}");
                         context.Output.WriteLine(
@@ -245,5 +244,4 @@ internal static class MaterialCommands
             return partial ? 2 : 0;
         });
     }
-
 }

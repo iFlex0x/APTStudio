@@ -33,13 +33,6 @@ public sealed class BitmapBodyResolver
             entries.Where(entry => entry.ClassHash == AssetClass.Bitmap));
     }
 
-    public static BitmapBodyResolver Empty { get; } = new(Array.Empty<AssetEntry>());
-
-    public int Count => _index.Count;
-
-    public IReadOnlyList<BodyOccurrence> Find(ulong nameHash) =>
-        _index.Find(AssetClass.Bitmap, nameHash);
-
     public BodyOccurrenceResolution Resolve(
         ulong nameHash,
         CancellationToken cancellationToken = default) =>
@@ -59,7 +52,8 @@ public sealed class BitmapBodyResolver
         IReadOnlyList<string>? preferredArchives,
         CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<BodyOccurrence> occurrences = Find(nameHash);
+        IReadOnlyList<BodyOccurrence> occurrences =
+            _index.Find(AssetClass.Bitmap, nameHash);
         IReadOnlyList<BodyOccurrence> selected =
             SelectArchiveContext(occurrences, preferredArchives);
         string context = ContextKey(selected, occurrences);

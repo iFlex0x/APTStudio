@@ -10,12 +10,7 @@ using AptStudio.Core.Textures;
 
 namespace AptStudio.Core.Links;
 
-/// <summary>
-/// Shared link/skeleton index pipeline: materializes the logical rows, groups
-/// them by physical body (<see cref="BodyKey.PhysicalComparer"/>), opens one
-/// stream per contiguous path run, probes the header once, classifies every
-/// available row against that header, decodes once and freezes the result.
-/// </summary>
+/// <summary>Decodes each physical skin body once while validating its logical rows separately.</summary>
 internal static class SkinOccurrenceIndexBuilder
 {
     private const int CancellationRowChunk = 256;
@@ -72,7 +67,6 @@ internal static class SkinOccurrenceIndexBuilder
             .AsReadOnly();
         IReadOnlyDictionary<ulong, IReadOnlyList<SkinLinkEntry>> frozenByMesh =
             FreezeReverse(byMesh, entry => entry.Row, cancellationToken);
-        // FreezeReverse checks cooperatively; close the return window before publishing.
         cancellationToken.ThrowIfCancellationRequested();
         return new SkinLinkIndex(frozenEntries, frozenByMesh, result.Failures);
     }
@@ -136,7 +130,6 @@ internal static class SkinOccurrenceIndexBuilder
             .AsReadOnly();
         IReadOnlyDictionary<ulong, IReadOnlyList<SkinSkeletonUse>> frozenBySkeleton =
             FreezeReverse(bySkeleton, use => use.Row, cancellationToken);
-        // FreezeReverse checks cooperatively; close the return window before publishing.
         cancellationToken.ThrowIfCancellationRequested();
         return new SkinSkeletonIndex(
             frozenEntries,
@@ -164,9 +157,7 @@ internal static class SkinOccurrenceIndexBuilder
             entries, reportUnsupported, failures, cancellationToken);
         List<Bucket> buckets = Group(rows, cancellationToken);
 
-        // Sort by normalized path so every offset of one physical path is
-        // processed while the same stream is open. The output order is rebuilt
-        // from each bucket's first input ordinal afterwards.
+        // Group reads by open stream, then restore the original occurrence ordering.
         cancellationToken.ThrowIfCancellationRequested();
         buckets.Sort(static (left, right) =>
         {

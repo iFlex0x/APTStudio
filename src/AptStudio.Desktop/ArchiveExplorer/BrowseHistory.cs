@@ -37,8 +37,6 @@ internal sealed class BrowseHistory
 
     internal int BackCountForTest => _back.Count;
 
-    internal int ForwardCountForTest => _forward.Count;
-
     internal void Push(BrowseLocation current)
     {
         _back.Push(current);

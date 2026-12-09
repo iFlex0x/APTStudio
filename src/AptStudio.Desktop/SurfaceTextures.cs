@@ -10,7 +10,8 @@ namespace AptStudio.Desktop;
 
 internal sealed record SurfaceTextureSource(
     MeshSurface Surface,
-    IReadOnlyList<DecodedTexture?> Textures);
+    IReadOnlyList<DecodedTexture?> Textures,
+    IReadOnlyList<int>? HiddenDraws = null);
 
 // Per-triangle texture binding for the software previews. Draws keep their own
 // texture, so adjacent groups never share a sample.
@@ -18,13 +19,18 @@ internal sealed class SurfaceTextures
 {
     private readonly ImmutableArray<Vector2> _uvs;
     private readonly DecodedTexture?[] _triangles;
+    private readonly bool[] _hiddenTriangles;
 
     private SurfaceTextures(
-        ImmutableArray<Vector2> uvs, int indexCount, DecodedTexture?[] triangles)
+        ImmutableArray<Vector2> uvs,
+        int indexCount,
+        DecodedTexture?[] triangles,
+        bool[] hiddenTriangles)
     {
         _uvs = uvs;
         IndexCount = indexCount;
         _triangles = triangles;
+        _hiddenTriangles = hiddenTriangles;
     }
 
     public int VertexCount => _uvs.Length;
@@ -32,11 +38,14 @@ internal sealed class SurfaceTextures
     public int IndexCount { get; }
 
     public static SurfaceTextures? Create(SurfaceTextureSource? source) =>
-        source is null ? null : Create(source.Surface, source.Textures);
+        source is null
+            ? null
+            : Create(source.Surface, source.Textures, source.HiddenDraws);
 
     public static SurfaceTextures? Create(
         MeshSurface? surface,
-        IReadOnlyList<DecodedTexture?>? textures)
+        IReadOnlyList<DecodedTexture?>? textures,
+        IReadOnlyList<int>? hiddenDraws = null)
     {
         if (surface is null || textures is null || textures.Count == 0)
         {
@@ -50,10 +59,30 @@ internal sealed class SurfaceTextures
         }
 
         DecodedTexture?[] triangleTextures = new DecodedTexture?[geometry.Indices.Length / 3];
+        bool[] hiddenTriangles = new bool[triangleTextures.Length];
         bool any = false;
+        HashSet<int> hidden = hiddenDraws is null
+            ? []
+            : new HashSet<int>(hiddenDraws);
         int draws = Math.Min(surface.Draws.Count, textures.Count);
         for (int draw = 0; draw < draws; draw++)
         {
+            MeshDraw range = surface.Draws[draw];
+            long first = Math.Max(range.IndexOffset, 0) / 3L;
+            long end = Math.Min(
+                (long)range.IndexOffset + range.IndexCount,
+                geometry.Indices.Length) / 3L;
+            if (hidden.Contains(draw))
+            {
+                for (long triangle = first; triangle < end; triangle++)
+                {
+                    hiddenTriangles[triangle] = true;
+                }
+
+                any = true;
+                continue;
+            }
+
             DecodedTexture? texture = textures[draw];
             if (texture is not { Width: > 0, Height: > 0 }
                 || texture.Rgba.LongLength < (long)texture.Width * texture.Height * 4)
@@ -61,11 +90,6 @@ internal sealed class SurfaceTextures
                 continue;
             }
 
-            MeshDraw range = surface.Draws[draw];
-            long first = Math.Max(range.IndexOffset, 0) / 3L;
-            long end = Math.Min(
-                (long)range.IndexOffset + range.IndexCount,
-                geometry.Indices.Length) / 3L;
             for (long triangle = first; triangle < end; triangle++)
             {
                 triangleTextures[triangle] = texture;
@@ -74,7 +98,8 @@ internal sealed class SurfaceTextures
         }
 
         return any
-            ? new SurfaceTextures(surface.Uvs, geometry.Indices.Length, triangleTextures)
+            ? new SurfaceTextures(
+                surface.Uvs, geometry.Indices.Length, triangleTextures, hiddenTriangles)
             : null;
     }
 
@@ -90,8 +115,16 @@ internal sealed class SurfaceTextures
             return SurfaceTriangle.Shaded;
         }
 
+        if (_hiddenTriangles[triangle])
+        {
+            return SurfaceTriangle.Hidden;
+        }
+
         return SurfaceTriangle.Create(_uvs.AsSpan(), i0, i1, i2, inverseW, _triangles[triangle]);
     }
+
+    public bool IsHidden(int triangle) =>
+        (uint)triangle < (uint)_hiddenTriangles.Length && _hiddenTriangles[triangle];
 
     public Vector2 Uv(int index) =>
         (uint)index < (uint)_uvs.Length ? _uvs[index] : default;
@@ -121,6 +154,11 @@ internal sealed class SurfaceTextures
             return SurfaceTriangle.Shaded;
         }
 
+        if (_hiddenTriangles[triangle])
+        {
+            return SurfaceTriangle.Hidden;
+        }
+
         return SurfaceTriangle.Create(
             _triangles[triangle],
             a.Uv, 1f / a.Clip.W,
@@ -138,6 +176,8 @@ internal readonly struct SurfaceTriangle
 {
     public static readonly SurfaceTriangle Shaded = default;
 
+    public static readonly SurfaceTriangle Hidden = new(hidden: true);
+
     private readonly DecodedTexture? _texture;
     private readonly float _u0;
     private readonly float _v0;
@@ -148,6 +188,13 @@ internal readonly struct SurfaceTriangle
     private readonly float _w0;
     private readonly float _w1;
     private readonly float _w2;
+    private readonly bool _hidden;
+
+    private SurfaceTriangle(bool hidden)
+    {
+        this = default;
+        _hidden = hidden;
+    }
 
     private SurfaceTriangle(
         DecodedTexture texture,
@@ -174,6 +221,8 @@ internal readonly struct SurfaceTriangle
     }
 
     public bool IsTextured => _texture is not null;
+
+    public bool IsHidden => _hidden;
 
     public static SurfaceTriangle Create(
         ReadOnlySpan<Vector2> uvs,

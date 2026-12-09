@@ -45,10 +45,8 @@ internal sealed record ThumbnailFault(
     int Generation);
 
 /// <summary>
-/// Owns the complete thumbnail worker lifecycle for one cache: published store, failure set,
-/// viewport, visible/pending/completed state, wake coalescing, content generation, fault epoch and
-/// disposal. One instance is driven by exactly one owner thread; the producer and drain callback are
-/// delegates supplied by the concrete cache wrapper.
+/// The cache drives this worker from one owner thread. Decode runs on the producer;
+/// publication and bitmap eviction run on the owner.
 /// </summary>
 internal sealed class ThumbnailWorker<TKey, TSource> : IDisposable
     where TKey : notnull
@@ -295,22 +293,15 @@ internal sealed class ThumbnailWorker<TKey, TSource> : IDisposable
         }
     }
 
-    /// <summary>
-    /// Internal test-only signal raised after this worker disposes an image in any path: rejected
-    /// producer output, completion eviction, capacity drop, reset or dispose. Production never
-    /// subscribes.
-    /// </summary>
     internal Action<Bitmap>? ImageDisposedForTest { get; set; }
 
     /// <summary>
-    /// Internal test-only subset of <see cref="ImageDisposedForTest"/> for producer output that was
-    /// rejected as stale or after shutdown.
+    /// Reports producer output discarded for staleness or shutdown.
     /// </summary>
     internal Action<Bitmap>? ProducerImageDisposedForTest { get; set; }
 
     /// <summary>
-    /// Test-only gate that keeps a faulted worker between recording its fault and exiting. It makes
-    /// the faulted-but-not-exited recovery branch deterministic without sleeping.
+    /// Holds a faulted worker before exit so recovery can be tested while it is still alive.
     /// </summary>
     internal ManualResetEventSlim? FaultExitGateForTest { get; set; }
 

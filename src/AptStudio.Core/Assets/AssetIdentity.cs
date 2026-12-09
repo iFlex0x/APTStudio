@@ -94,11 +94,8 @@ public readonly struct BodyKey : IEquatable<BodyKey>
     public static bool operator !=(BodyKey left, BodyKey right) => !left.Equals(right);
 
     /// <summary>
-    /// Named physical I/O grouping rule. It is the same ordinal path/offset
-    /// policy as the default equality: case-only path variants are distinct
-    /// physical sources and must not share one open stream or representative.
-    /// Lexical spellings that <see cref="Path.GetFullPath(string)"/> normalizes
-    /// to the same string remain equal.
+    /// Ordinal path/offset grouping rule. Case-only path variants are distinct
+    /// physical sources.
     /// </summary>
     public static IEqualityComparer<BodyKey> PhysicalComparer { get; } =
         EqualityComparer<BodyKey>.Default;
@@ -168,13 +165,9 @@ public readonly record struct SourceRevision(long Length, DateTime LastWriteTime
     public bool IsUsable => Length >= 0 && HasUsableTimestamp(LastWriteTimeUtc);
 
     /// <summary>
-    /// Creates a revision from an already validated length and timestamp.
+    /// Creates a revision from an already validated length and timestamp; the
+    /// same sentinel rules as <see cref="TryCapture"/> apply.
     /// </summary>
-    /// <remarks>
-    /// Used by callers that have just statted the source themselves, such as the
-    /// texture cache header validation. The same sentinel rules as
-    /// <see cref="TryCapture"/> apply.
-    /// </remarks>
     public static bool TryCreate(
         long length,
         DateTime lastWriteTimeUtc,
@@ -191,26 +184,10 @@ public readonly record struct SourceRevision(long Length, DateTime LastWriteTime
     }
 
     /// <summary>
-    /// Captures a weak change detector from an opened stream and the last-write
-    /// time of its source path.
+    /// Captures length and last-write time from an opened stream and its source
+    /// path. The path is statted separately and is not validated against the
+    /// stream. Returns false for IO/access/invalid-path or sentinel timestamps.
     /// </summary>
-    /// <param name="stream">
-    /// The opened body stream. Only its current length is captured.
-    /// </param>
-    /// <param name="path">
-    /// Stable, fully qualified path that identifies the same file as
-    /// <paramref name="stream"/>. The path is statted independently and is not
-    /// validated against the stream.
-    /// </param>
-    /// <param name="revision">
-    /// The captured revision on success; <c>default</c> on failure. Callers must
-    /// not use this value when the method returns <c>false</c>.
-    /// </param>
-    /// <returns>
-    /// <c>true</c> when a usable length and timestamp were captured; otherwise
-    /// <c>false</c> for IO/access/invalid path or the missing timestamp
-    /// sentinel.
-    /// </returns>
     public static bool TryCapture(FileStream stream, string path, out SourceRevision revision)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -236,19 +213,11 @@ public readonly record struct SourceRevision(long Length, DateTime LastWriteTime
     }
 
     /// <summary>
-    /// Re-stats <paramref name="path"/> and returns <c>true</c> when its current
-    /// length and last-write time still match this revision.
+    /// Re-stats the source path and returns true when its length and last-write
+    /// time still match. Missing or invalid paths, and sentinel timestamps,
+    /// return false. The stat is not atomic with any read and is not content
+    /// identity.
     /// </summary>
-    /// <param name="path">
-    /// Stable, fully qualified path to the same source that was opened when the
-    /// revision was captured. Missing or invalid paths, and a captured sentinel
-    /// timestamp, return <c>false</c>.
-    /// </param>
-    /// <remarks>
-    /// The stat is by path and is not atomic with any read of the source. This is
-    /// a weak change detector, not content identity; callers that need
-    /// consistent bytes must add their own checks or use an immutable snapshot.
-    /// </remarks>
     public bool Matches(string path)
     {
         if (!HasUsableTimestamp(LastWriteTimeUtc) || string.IsNullOrEmpty(path))

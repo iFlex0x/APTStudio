@@ -34,7 +34,6 @@ internal sealed class PreviewControl : Control
     private string? _message = "Open the game folder.";
     private bool _messageIsError;
     private float _scale = 1f;
-    private float _dpiScale = 1f;
     private PointF _origin;
     private bool _fit = true;
     private bool _panning;
@@ -121,29 +120,6 @@ internal sealed class PreviewControl : Control
         Invalidate();
     }
 
-    internal void SetDpiScale(float scale)
-    {
-        if (scale <= 0f)
-        {
-            return;
-        }
-
-        _dpiScale = scale;
-        _checkerBrush?.Dispose();
-        _checkerBrush = null;
-        _checkerTile?.Dispose();
-        _checkerTile = null;
-        _checkerTileSize = 0;
-        if (_fit)
-        {
-            Fit();
-        }
-        else
-        {
-            Invalidate();
-        }
-    }
-
     public void SetChannel(ChannelView view)
     {
         if (_channel == view)
@@ -166,7 +142,7 @@ internal sealed class PreviewControl : Control
             return;
         }
 
-        float padding = 16f * DeviceDpi / 96f * _dpiScale;
+        float padding = 16f * DeviceDpi / 96f;
         float scaleX = (ClientSize.Width - padding * 2) / _image.Width;
         float scaleY = (ClientSize.Height - padding * 2) / _image.Height;
         _scale = Math.Clamp(Math.Min(scaleX, scaleY), 0.01f, 16f);
@@ -528,7 +504,7 @@ internal sealed class PreviewControl : Control
 
     private void DrawCheckerboard(Graphics graphics, Rectangle bounds)
     {
-        int expected = Math.Max(8, (int)Math.Round(8 * DeviceDpi / 96f * _dpiScale));
+        int expected = Math.Max(8, (int)Math.Round(8 * DeviceDpi / 96f));
         if (_checkerBrush is null || _checkerTileSize != expected)
         {
             _checkerBrush?.Dispose();

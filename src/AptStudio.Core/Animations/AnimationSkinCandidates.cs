@@ -18,7 +18,7 @@ namespace AptStudio.Core.Animations;
 /// describe the whole clip: <see cref="DuplicateTracks"/> is exactly
 /// <see cref="TotalTracks"/> - <see cref="UniqueTrackNames"/>, and the invariant
 /// Matched &lt;= UniqueTrackNames &lt;= TotalTracks holds for every candidate
-/// produced by <see cref="AnimationSkinCandidates.Load"/>.
+/// produced by <see cref="AnimationSkinCandidates.LoadWithDiagnostics"/>.
 /// </summary>
 public sealed record AnimationSkinCandidate(
     ulong SkinHash,
@@ -85,28 +85,6 @@ public sealed record AnimationSkinCandidateResult(
 
 public static class AnimationSkinCandidates
 {
-    /// <summary>
-    /// Compatibility overload returning only candidate rows. Callers that must
-    /// distinguish a complete no-match from a partial or ambiguous search use
-    /// <see cref="LoadWithDiagnostics"/>.
-    /// </summary>
-    public static IReadOnlyList<AnimationSkinCandidate> Load(
-        GameProfile profile,
-        IReadOnlyList<AssetEntry> assets,
-        AssetEntry animation,
-        IProgress<CatalogProgress>? progress = null,
-        CancellationToken cancellationToken = default) =>
-        LoadWithDiagnostics(profile, assets, animation, progress, cancellationToken).Candidates;
-
-    /// <inheritdoc cref="Load(GameProfile, IReadOnlyList{AssetEntry}, AssetEntry, IProgress{CatalogProgress}?, CancellationToken)"/>
-    public static IReadOnlyList<AnimationSkinCandidate> Load(
-        GameProfile profile,
-        IReadOnlyList<AssetEntry> assets,
-        AnimationData data,
-        IProgress<CatalogProgress>? progress = null,
-        CancellationToken cancellationToken = default) =>
-        LoadWithDiagnostics(profile, assets, data, progress, cancellationToken).Candidates;
-
     public static AnimationSkinCandidateResult LoadWithDiagnostics(
         GameProfile profile,
         IReadOnlyList<AssetEntry> assets,

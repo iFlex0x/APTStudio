@@ -9,14 +9,8 @@ using AptStudio.Core.IO;
 
 namespace AptStudio.Desktop;
 
-// Settings are optional preferences shared by every running instance. Updates
-// take a per-file named mutex across the read-modify-write, so two instances
-// changing different fields do not silently drop one update. If the lock cannot
-// be taken within the short UI budget, the update is refused with a diagnostic
-// and the file is left unchanged; it never falls back to an unlocked write.
-// Reads use the same mutex and never mutate, so they cannot block publication
-// or quarantine with an open file handle. An update preserves a malformed file
-// under a bounded quarantine name and refuses to overwrite it if that fails.
+// Hold the per-file mutex across read-modify-write. Reads take the same mutex
+// so an open handle cannot block replacement or quarantine in another instance.
 internal static class Settings
 {
     private const string LastGameRootKey = "lastGameRoot";

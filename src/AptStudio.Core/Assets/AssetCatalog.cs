@@ -288,12 +288,7 @@ public sealed class AssetCatalog
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        List<AssetClassCount> classes = classCounts
-            .Select(pair => new AssetClassCount(pair.Key, AssetClass.Name(pair.Key), pair.Value))
-            .OrderByDescending(item => item.Count)
-            .ThenBy(item => item.Name, StringComparer.Ordinal)
-            .ToList();
-
+        IReadOnlyList<AssetClassCount> classes = BuildClasses(classCounts);
         cancellationToken.ThrowIfCancellationRequested();
         return new AssetCatalog(
             PublishedList<AssetArchive>.Take(archives),
@@ -359,10 +354,14 @@ public sealed class AssetCatalog
             counts[hash] = counts.GetValueOrDefault(hash) + 1;
         }
 
-        return PublishedList<AssetClassCount>.Take(counts
+        return BuildClasses(counts);
+    }
+
+    private static IReadOnlyList<AssetClassCount> BuildClasses(
+        IEnumerable<KeyValuePair<ulong, int>> counts) =>
+        PublishedList<AssetClassCount>.Take(counts
             .Select(pair => new AssetClassCount(pair.Key, AssetClass.Name(pair.Key), pair.Value))
             .OrderByDescending(item => item.Count)
             .ThenBy(item => item.Name, StringComparer.Ordinal)
             .ToArray());
-    }
 }

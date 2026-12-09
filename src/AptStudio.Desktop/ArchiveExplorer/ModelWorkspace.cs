@@ -53,6 +53,9 @@ internal sealed class ModelWorkspace : UserControl
         _open = open;
         _pipeline = pipeline;
         _isSkin = target.Asset.Type == AssetTypes.Skin;
+        ToolStripButton export = ExplorerAppearance.Command(
+            _isSkin ? "Export whole skin…" : "Export mesh…", () => ExportRequested?.Invoke());
+        export.Enabled = target.Asset.BodyAvailable;
         Dock = DockStyle.Fill;
         if (_isSkin)
         {
@@ -74,7 +77,7 @@ internal sealed class ModelWorkspace : UserControl
                 _links.SelectedIndices.Clear();
                 _skin.Select(-1);
             }), ExplorerAppearance.Command("Frame", _skin.Frame),
-                new ToolStripSeparator(), _pose, _skeleton, new ToolStripSeparator(), _state);
+                new ToolStripSeparator(), export, _pose, _skeleton, new ToolStripSeparator(), _state);
             Controls.AddRange([_message, _skin, bar]);
             Detail = new TabPage("Parts");
         }
@@ -92,7 +95,7 @@ internal sealed class ModelWorkspace : UserControl
             _openSkins = ExplorerAppearance.Command("Used by skins", () => UsesRequested?.Invoke());
             _openSkins.Enabled = false;
             ToolStrip bar = appearance.Bar(ExplorerAppearance.Command("Frame", _mesh.Fit), _wireframe,
-                new ToolStripSeparator(), _openSkins, new ToolStripSeparator(), _state);
+                new ToolStripSeparator(), export, _openSkins, new ToolStripSeparator(), _state);
             Controls.AddRange([_message, _mesh, bar]);
             Detail = new TabPage("Dependencies");
             _usedBy = appearance.List("Skinned by", ("Skin", 155), ("Archive", 135), ("Offset", 96));
@@ -114,6 +117,7 @@ internal sealed class ModelWorkspace : UserControl
     internal event Action<ulong>? PoseRequested;
     internal event Action<ulong>? SkeletonRequested;
     internal event Action? UsesRequested;
+    internal event Action? ExportRequested;
 
     internal async Task LoadAsync()
     {
@@ -213,16 +217,26 @@ internal sealed class ModelWorkspace : UserControl
 
         ModelSurfaceTextures? result = outcome.Textures?.Surfaces.FirstOrDefault();
         int textures = result?.Textures.Count(texture => texture is not null) ?? 0;
-        if (result is not null && textures > 0)
+        int hidden = result?.HiddenDraws.Count ?? 0;
+        int neutral = result?.NeutralDraws.Count ?? 0;
+        int auxiliary = result?.AuxiliaryDraws.Count ?? 0;
+        int transparent = Math.Max(0, hidden - auxiliary);
+        if (result is not null && (textures > 0 || hidden > 0))
         {
-            _mesh.SetSurface(new SurfaceTextureSource(surface, result.Textures));
+            _mesh.SetSurface(new SurfaceTextureSource(
+                surface, result.Textures, result.HiddenDraws));
         }
 
-        int unresolved = Math.Max(0, surface.Draws.Count - textures);
+        int unresolved = Math.Max(0, surface.Draws.Count - textures - hidden);
         _state.Text = textures > 0
             ? $"{textures:N0}/{surface.Draws.Count:N0} draws textured"
+                + (neutral > 0 ? $" · {neutral:N0} neutral white" : "")
+                + (auxiliary > 0 ? $" · {auxiliary:N0} auxiliary hidden" : "")
+                + (transparent > 0 ? $" · {transparent:N0} transparent" : "")
                 + (unresolved > 0 ? $" · {unresolved:N0} unresolved" : "")
-            : "Shaded · no verified texture";
+            : hidden > 0
+                ? $"{hidden:N0}/{surface.Draws.Count:N0} transparent · shaded"
+                : "Shaded · no verified texture";
         _property("Shading", _state.Text);
         _property("Preview shading", PreviewLimitation);
         if (result is { Diagnostics.Count: > 0 } diagnosed)
@@ -510,6 +524,10 @@ internal sealed class ModelWorkspace : UserControl
 
         SurfaceTextureSource?[] surfaces = new SurfaceTextureSource?[parts.Length];
         int paintedDraws = 0;
+        int hiddenDraws = 0;
+        int neutralDraws = 0;
+        int auxiliaryDraws = 0;
+        int texturedParts = 0;
         int totalDraws = 0;
         int activePart = _links.SelectedIndices.Count > 0 ? _links.SelectedIndices[0] : -1;
         if (result.Textures is { } textures)
@@ -517,12 +535,23 @@ internal sealed class ModelWorkspace : UserControl
             for (int i = 0; i < contexts.Count; i++)
             {
                 ModelSurfaceTextures painted = textures.Surfaces[i];
+                // Hidden-only parts still need a source so the renderer can
+                // suppress their draws, but they do not count as textured.
+                bool paintedPart = painted.Textures.Any(texture => texture is not null);
                 totalDraws += painted.Textures.Count;
                 paintedDraws += painted.Textures.Count(texture => texture is not null);
-                if (painted.Textures.Any(texture => texture is not null))
+                hiddenDraws += painted.HiddenDraws.Count;
+                neutralDraws += painted.NeutralDraws.Count;
+                auxiliaryDraws += painted.AuxiliaryDraws.Count;
+                if (paintedPart)
+                {
+                    texturedParts++;
+                }
+
+                if (paintedPart || painted.HiddenDraws.Count > 0)
                 {
                     surfaces[contexts[i].Index] = new SurfaceTextureSource(
-                        contexts[i].Context.Surface, painted.Textures);
+                        contexts[i].Context.Surface, painted.Textures, painted.HiddenDraws);
                 }
             }
 
@@ -547,8 +576,12 @@ internal sealed class ModelWorkspace : UserControl
         }
         else
         {
-            int untextured = Math.Max(0, totalDraws - paintedDraws);
-            _state.Text = $"{parts.Length:N0} parts · {surfaces.Count(surface => surface is not null):N0} textured"
+            int untextured = Math.Max(0, totalDraws - paintedDraws - hiddenDraws);
+            int transparentDraws = Math.Max(0, hiddenDraws - auxiliaryDraws);
+            _state.Text = $"{parts.Length:N0} parts · {texturedParts:N0} textured"
+                + (neutralDraws > 0 ? $" · {neutralDraws:N0} neutral white" : "")
+                + (auxiliaryDraws > 0 ? $" · {auxiliaryDraws:N0} auxiliary hidden" : "")
+                + (transparentDraws > 0 ? $" · {transparentDraws:N0} transparent" : "")
                 + (untextured > 0 ? $" · {untextured:N0} untextured draw(s)" : "");
         }
 

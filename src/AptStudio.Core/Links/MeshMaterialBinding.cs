@@ -7,7 +7,7 @@ public static class MeshMaterialBinding
 {
     // A packet signature is a material family, not an identity. The declared
     // mesh link names are the identity; packets only supply per-draw order.
-    public static IReadOnlyList<ulong>? Order(
+    internal static IReadOnlyList<ulong>? Order(
         IReadOnlyList<ulong> names,
         IReadOnlyDictionary<ulong, ulong> signatures,
         IReadOnlyList<ulong> packets,

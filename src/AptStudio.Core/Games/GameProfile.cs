@@ -5,6 +5,8 @@ namespace AptStudio.Core.Games;
 
 public sealed class GameProfile
 {
+    private const string ExecutableName = "Resonance.exe";
+
     private static readonly string[] DataFolderNames = ["DATAS", "FONT", "LEVELS"];
     private static readonly string[] ArchiveFolderNames = ["DATAS", "FONT", "LEVELS", "RTC", "RTE"];
 
@@ -13,14 +15,12 @@ public sealed class GameProfile
         string root,
         IReadOnlyList<string> dataRoots,
         IReadOnlyList<string> assetRoots,
-        string executableName,
         GameBuildInfo build)
     {
         Kind = kind;
         Root = root;
         DataRoots = dataRoots;
         AssetRoots = assetRoots;
-        ExecutableName = executableName;
         Build = build;
     }
 
@@ -33,8 +33,6 @@ public sealed class GameProfile
     public IReadOnlyList<string> AssetRoots { get; }
 
     public string CommonArchivePath => Path.Combine(Root, "DATAS", "COMMON.DPC");
-
-    public string ExecutableName { get; }
 
     public GameBuildInfo Build { get; }
 
@@ -72,9 +70,9 @@ public sealed class GameProfile
             return false;
         }
 
-        if (!File.Exists(Path.Combine(fullRoot, "Resonance.exe")))
+        if (!File.Exists(Path.Combine(fullRoot, ExecutableName)))
         {
-            error = "Resonance.exe was not found in that folder.";
+            error = $"{ExecutableName} was not found in that folder.";
             return false;
         }
 
@@ -93,8 +91,7 @@ public sealed class GameProfile
             Array.AsReadOnly(DataFolderNames),
             Array.AsReadOnly(ArchiveFolderNames.Where(folder =>
                 Directory.Exists(Path.Combine(fullRoot, folder))).ToArray()),
-            "Resonance.exe",
-            GameBuildInfo.Read(Path.Combine(fullRoot, "Resonance.exe")));
+            GameBuildInfo.Read(Path.Combine(fullRoot, ExecutableName)));
         return true;
     }
 }

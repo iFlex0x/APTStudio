@@ -12,24 +12,19 @@ internal static class TextureExportMessages
 }
 
 /// <summary>
-/// Session, occurrence and source revision captured before the save dialog.
-/// A null revision means change detection is unavailable.
+/// Session and texture captured before the save dialog.
 /// </summary>
 internal sealed record TextureExportSelection(
     GameSession Session,
-    TextureOccurrence Occurrence,
-    TextureEntry Texture,
-    SourceRevision? Revision)
+    TextureEntry Texture)
 {
     public static TextureExportSelection Capture(
         GameSession session,
-        TextureOccurrence occurrence,
         TextureEntry texture)
     {
         ArgumentNullException.ThrowIfNull(session);
-        ArgumentNullException.ThrowIfNull(occurrence);
         ArgumentNullException.ThrowIfNull(texture);
-        return new TextureExportSelection(session, occurrence, texture, texture.Revision);
+        return new TextureExportSelection(session, texture);
     }
 
     internal static bool SameMultiset(

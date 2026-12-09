@@ -77,6 +77,16 @@ internal static class CliApplication
                 request.First ?? string.Empty,
                 request.Second ?? string.Empty,
                 request.Overwrite),
+            CliCommand.ExportModel => ModelExportCommand.Export(
+                context,
+                request.GameRoot,
+                request.First ?? string.Empty,
+                request.Second ?? string.Empty,
+                request.Third ?? string.Empty,
+                request.Fourth ?? string.Empty,
+                request.Overwrite,
+                request.IncludeAuxiliary,
+                request.ExportTextures),
             _ => throw new InvalidOperationException(
                 $"Unhandled CLI command {request.Command}."),
         };

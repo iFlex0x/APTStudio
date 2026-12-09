@@ -87,53 +87,6 @@ internal static class ModelPreviewSources
         };
     }
 
-    public static ModelSurfaceContext? FromSource(
-        AssetEntry mesh,
-        MeshSurface surface,
-        AssetEntry? skin,
-        SkinMeshSource? source)
-    {
-        ArgumentNullException.ThrowIfNull(mesh);
-        ArgumentNullException.ThrowIfNull(surface);
-        if (skin is null || source is null || source.PartIndex < 0)
-        {
-            return null;
-        }
-
-        // the source belongs to one physical skin occurrence, not to the hash
-        if (skin.NameHash != source.Skin.Hash
-            || skin.Row.BodyOffset != source.Skin.BodyOffset
-            || !SamePath(skin.ArchivePath, source.Skin.ArchivePath)
-            || !SamePath(skin.BodyArchivePath, source.Skin.BodyArchivePath))
-        {
-            return null;
-        }
-
-        return new ModelSurfaceContext(
-            mesh.ArchivePath,
-            mesh.BodyArchivePath,
-            mesh.Row.BodyOffset,
-            mesh.Row,
-            surface,
-            source.PartIndex,
-            new ModelSkinContext(
-                skin.ArchivePath,
-                skin.Row,
-                source.PartIndex,
-                mesh.NameHash,
-                mesh.ArchivePath,
-                mesh.BodyArchivePath,
-                mesh.Row.BodyOffset,
-                source.Packets)
-            {
-                BodyArchivePath = skin.BodyArchivePath,
-                Revision = skin.Revision,
-            })
-        {
-            MeshRevision = mesh.Revision,
-        };
-    }
-
     public static ModelSurfaceContext? SkinPart(
         AssetEntry mesh,
         MeshSurface surface,
@@ -208,6 +161,4 @@ internal static class ModelPreviewSources
         };
     }
 
-    private static bool SamePath(string left, string right) =>
-        BodyPaths.SamePath(left, right);
 }

@@ -13,9 +13,8 @@ public enum BodyOccurrenceKind
 }
 
 /// <summary>
-/// One physical body occurrence: a normalized body path and byte offset plus
-/// every logical catalog row that resolves to it. Rows are retained even when
-/// they are unavailable, so callers can report the exact provenance they saw.
+/// Logical rows grouped by physical body path and offset. Unavailable aliases
+/// stay in the group for diagnostics.
 /// </summary>
 public sealed class BodyOccurrence
 {
@@ -43,9 +42,7 @@ public sealed class BodyOccurrence
 }
 
 /// <summary>
-/// The result of applying the physical-occurrence policy to one logical hash.
-/// <see cref="Representative"/> is non-null only for a resolved result; it is
-/// never chosen from an ambiguous set.
+/// An ambiguous set never has a <see cref="Representative"/>.
 /// </summary>
 public sealed record BodyOccurrenceResolution(
     ulong ClassHash,
@@ -63,17 +60,13 @@ public sealed record BodyOccurrenceResolution(
     public AssetEntry? RepresentativeRow => SelectedRow ?? Representative?.PreferredRow;
 
     /// <summary>
-    /// Available logical rows that belong to the accepted equivalence set.
-    /// Observed but rejected, stale, unavailable or corrupt candidates are not
-    /// included. Consumers must use this set, not <see cref="Occurrences"/>,
-    /// to authorize a selected occurrence.
+    /// Only these accepted rows can authorize a selected occurrence.
     /// </summary>
     public IReadOnlyList<AssetEntry> AcceptedRows { get; init; } = Array.Empty<AssetEntry>();
 
     /// <summary>
-    /// True when the resolved representative is the only decodable candidate
-    /// after other occurrences were rejected. This is a fallback, not proof
-    /// that the rejected occurrences agree with the representative.
+    /// The only decodable candidate was selected without proof of equivalence
+    /// to rejected occurrences.
     /// </summary>
     public bool IsFallback { get; init; }
 
@@ -85,12 +78,6 @@ public sealed record BodyOccurrenceResolution(
     public bool HasRejectedCandidates { get; init; }
 }
 
-/// <summary>
-/// Shared physical grouping for catalog rows that are not all
-/// <see cref="AssetEntry"/> instances. Rows are grouped by logical hash and
-/// then by <see cref="BodyKey.PhysicalComparer"/>; formats that need a
-/// different decoded result still supply their own probe and comparison.
-/// </summary>
 internal static class BodyOccurrenceGrouping
 {
     public static Dictionary<TKey, Dictionary<BodyKey, List<TRow>>> ByHash<TRow, TKey>(
@@ -153,9 +140,6 @@ public sealed class BodyOccurrenceIndex
     {
         _byHash = byHash;
     }
-
-    public static BodyOccurrenceIndex Empty { get; } =
-        new(new Dictionary<(ulong ClassHash, ulong NameHash), IReadOnlyList<BodyOccurrence>>());
 
     public int Count => _byHash.Count;
 

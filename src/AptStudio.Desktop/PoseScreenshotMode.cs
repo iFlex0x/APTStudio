@@ -373,13 +373,8 @@ internal static class PoseScreenshotMode
                     }
                 }
 
-                // Apply the requested clip through the screenshot-authoritative
-                // synchronous path even with --load. LoadAsync's asynchronous
-                // auto-use can fail while still reporting a successful skin load,
-                // which previously produced a bind-pose PNG and exit 0.
-                // The successful image owns only its own path. A warning is a diagnostic for
-                // this invocation, so it goes to stderr instead of rewriting an unrelated
-                // pre-existing .log sidecar. Failure diagnostics still use Report/log.
+                // A successful skin load does not confirm the clip was applied.
+                // Apply it synchronously before capturing the pose.
                 if (animation is ulong clip)
                 {
                     if (!view.AnimationForShot(clip, frame))
@@ -426,11 +421,7 @@ internal static class PoseScreenshotMode
         PublishScreenshot(stream.ToArray(), image);
     }
 
-    // A successful image never owns the sidecar path: a pre-existing log was
-    // not written by this invocation and must survive. Failed diagnostics are
-    // written through OutputDestination by Report/TryWriteLog on their own paths.
-    // The synthetic GUI success path is process-tested; retail rendering and DPI
-    // scaling remain manual.
+    // Successful captures do not own the log sidecar. Leave an existing log alone.
     internal static void PublishScreenshot(
         byte[] png,
         OutputDestination image)

@@ -199,7 +199,7 @@ internal sealed class SkeletonView : Panel
                 int row = _bones.Rows.Add(
                     hash,
                     bone.ParentIndex.ToString(CultureInfo.InvariantCulture),
-                    bone.FirstChildIndex.ToString(CultureInfo.InvariantCulture),
+                    bone.NextSiblingIndex.ToString(CultureInfo.InvariantCulture),
                     position.X.ToString("F3", CultureInfo.InvariantCulture),
                     position.Y.ToString("F3", CultureInfo.InvariantCulture),
                     position.Z.ToString("F3", CultureInfo.InvariantCulture));
@@ -409,7 +409,7 @@ internal sealed class SkeletonView : Panel
 
         AddColumn("Bone", 138, true);
         AddColumn("Parent", 52, false, true);
-        AddColumn("First", 44, false, true);
+        AddColumn("Next", 44, false, true);
         AddColumn("X", 46, false, true);
         AddColumn("Y", 46, false, true);
         AddColumn("Z", 50, false, true);

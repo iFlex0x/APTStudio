@@ -24,6 +24,9 @@ public sealed record MaterialTextureUse(
     public string ArchiveName => Path.GetFileName(Material.ArchivePath);
 }
 
+public sealed record MaterialCodeSlots(
+    IReadOnlyList<MaterialEntry> Materials, IReadOnlySet<ulong> TextureHashes);
+
 public sealed record MaterialTextureIndex(
     IReadOnlyDictionary<ulong, IReadOnlyList<MaterialTextureUse>> ByTexture,
     IReadOnlyList<CatalogFailure> Failures,
@@ -39,6 +42,11 @@ public sealed record MaterialTextureIndex(
                 pair => (IReadOnlyList<MaterialTextureUse>)PublishedList<MaterialTextureUse>.Copy(pair.Value));
 
     public IReadOnlyList<CatalogFailure> Failures { get; } = PublishedList<CatalogFailure>.Copy(Failures);
+
+    public IReadOnlyDictionary<MaterialEntry, string> Codes { get; private init; } =
+        FrozenDictionary<MaterialEntry, string>.Empty;
+    public IReadOnlyDictionary<string, MaterialCodeSlots> ByCode { get; private init; } =
+        FrozenDictionary<string, MaterialCodeSlots>.Empty;
 
     public static MaterialTextureIndex Load(
         MaterialCatalog catalog,
@@ -133,7 +141,34 @@ public sealed record MaterialTextureIndex(
                 .ThenBy(use => use.Material.ArchivePath, StringComparer.Ordinal)
                 .ThenBy(use => use.Material.Offset)
                 .ToArray()));
+        Dictionary<string, HashSet<ulong>> codeTextures = new(StringComparer.OrdinalIgnoreCase);
+        foreach ((ulong hash, IReadOnlyList<MaterialTextureUse> uses) in textureIndex)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (MaterialTextureUse use in uses)
+            {
+                if (!codeTextures.TryGetValue(use.Code, out HashSet<ulong>? hashes))
+                {
+                    hashes = [];
+                    codeTextures.Add(use.Code, hashes);
+                }
+
+                hashes.Add(hash);
+            }
+        }
+
         return new MaterialTextureIndex(
-            textureIndex, PublishedList<CatalogFailure>.Take(failures), materials, slots);
+            textureIndex, PublishedList<CatalogFailure>.Take(failures), materials, slots)
+        {
+            Codes = codes.ToFrozenDictionary(),
+            ByCode = codes.Where(pair => !string.IsNullOrWhiteSpace(pair.Value))
+                .GroupBy(pair => pair.Value, StringComparer.OrdinalIgnoreCase)
+                .ToFrozenDictionary(
+                    group => group.Key,
+                    group => new MaterialCodeSlots(
+                        PublishedList<MaterialEntry>.Take(group.Select(pair => pair.Key).ToArray()),
+                        codeTextures.GetValueOrDefault(group.Key)?.ToFrozenSet() ?? FrozenSet<ulong>.Empty),
+                    StringComparer.OrdinalIgnoreCase),
+        };
     }
 }

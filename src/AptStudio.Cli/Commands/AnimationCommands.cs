@@ -17,7 +17,7 @@ internal static class AnimationCommands
     {
         ulong nameHash = CliHash.Require(hashText);
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.Expected(1, () =>
+        return CliErrors.Expected(() =>
         {
             AssetCatalog assets = AssetCatalog.Load(profile);
             int catalogFailed = CliCatalogFailures.Report(context, assets.Failures);
@@ -91,7 +91,7 @@ internal static class AnimationCommands
         }
 
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.Expected(1, () =>
+        return CliErrors.Expected(() =>
         {
             AssetCatalog assets = AssetCatalog.Load(profile);
             int catalogFailed = CliCatalogFailures.Report(context, assets.Failures);
@@ -184,7 +184,7 @@ internal static class AnimationCommands
     internal static int Skeletons(CliContext context, string gameRoot, bool rebuild)
     {
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.ExpectedIo(1, () =>
+        return CliErrors.ExpectedIo(() =>
         {
             Stopwatch watch = Stopwatch.StartNew();
             SkeletonCatalog skeletons = SkeletonCatalog.Load(profile, rebuild);
@@ -233,7 +233,7 @@ internal static class AnimationCommands
     {
         ulong nameHash = CliHash.Require(hashText);
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.Expected(1, () =>
+        return CliErrors.Expected(() =>
         {
             SkeletonCatalog skeletons = SkeletonCatalog.Load(profile);
             int catalogFailed = CliCatalogFailures.Report(context, skeletons.Failures);
@@ -291,7 +291,7 @@ internal static class AnimationCommands
                 SkeletonBone bone = data.Bones[index];
                 var position = bone.Position;
                 context.Output.WriteLine(
-                    $"  bone {index,3}: 0x{bone.NameHash:X16} parent {bone.ParentIndex,4} first child {bone.FirstChildIndex,4} at ({position.X:F3}, {position.Y:F3}, {position.Z:F3})");
+                    $"  bone {index,3}: 0x{bone.NameHash:X16} parent {bone.ParentIndex,4} next sibling {bone.NextSiblingIndex,4} at ({position.X:F3}, {position.Y:F3}, {position.Z:F3})");
             }
 
             return catalogFailed == 0

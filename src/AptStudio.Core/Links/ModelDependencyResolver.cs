@@ -2,18 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using AptStudio.Core.Assets;
+using AptStudio.Core.Collections;
 using AptStudio.Core.Materials;
 using AptStudio.Core.Meshes;
 using AptStudio.Core.Textures;
 
 namespace AptStudio.Core.Links;
 
-/// <summary>
-/// Headless draw/material/slot selection for one exact mesh occurrence and an
-/// optional exact skin-part packet table. This covers ordering, one contextual
-/// material/bitmap preference policy and body-equivalence evidence only. Pixel
-/// decode, mip choice and residency remain with the renderer.
-/// </summary>
+/// <summary>Resolves draw order and body evidence without decoding bitmap pixels.</summary>
 public sealed class ModelDependencyResolver
 {
     private readonly Dictionary<ulong, List<MaterialEntry>> _materials;
@@ -43,7 +39,8 @@ public sealed class ModelDependencyResolver
 
     public ModelDependencyResolution Resolve(
         ModelDependencyRequest request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool includeAllSlots = false)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Surface);
@@ -149,6 +146,7 @@ public sealed class ModelDependencyResolver
 
         bool inferred = request.Surface.Draws.Count > 1 && packets.Count > 0;
         Dictionary<ulong, ModelTextureEvidence> textures = new();
+        Dictionary<ulong, IReadOnlyList<ModelSlotTexture>> slotCache = new();
         List<ModelDrawDependency> draws = new(order.Count);
         for (int draw = 0; draw < order.Count; draw++)
         {
@@ -167,9 +165,30 @@ public sealed class ModelDependencyResolver
             }
             else
             {
-                texture = ResolveTexture(
-                    selectedMaterial, request, cancellationToken);
+                MaterialSlot? slotZero = selectedMaterial.Data.Slots.FirstOrDefault(
+                    slot => slot.Index == 0);
+                texture = slotZero is null
+                    ? MissingTexture(ModelTextureKind.MissingSlot)
+                    : ResolveTexture(
+                        selectedMaterial, slotZero, request, cancellationToken);
                 textures.Add(name, texture);
+            }
+
+            IReadOnlyList<ModelSlotTexture> slots = [];
+            if (includeAllSlots
+                && material.Kind == ModelMaterialKind.Resolved
+                && material.Material is { } slotMaterial)
+            {
+                if (slotCache.TryGetValue(name, out IReadOnlyList<ModelSlotTexture>? cached))
+                {
+                    slots = cached;
+                }
+                else
+                {
+                    slots = ResolveSlots(
+                        slotMaterial, texture, request, cancellationToken);
+                    slotCache.Add(name, slots);
+                }
             }
 
             draws.Add(new ModelDrawDependency(
@@ -180,7 +199,13 @@ public sealed class ModelDependencyResolver
                 material.Material?.Entry,
                 material.Candidates,
                 texture,
-                material.Diagnostics));
+                material.Diagnostics)
+            {
+                MaterialCode = material.Material?.Data.Code,
+                Slots = slots,
+                IsTransparentPreview = material.Material is { } evidence
+                    && MaterialPreviewSemantics.IsTransparentOverlay(evidence.Data.Code),
+            });
         }
 
         ModelDependencyKind kind = Classify(draws);
@@ -188,10 +213,8 @@ public sealed class ModelDependencyResolver
     }
 
     /// <summary>
-    /// True when every mesh, skin, material and bitmap revision used by the
-    /// published evidence was captured and still matches. A null revision is
-    /// unverified, so it does not authorize reuse of cached evidence; first
-    /// reads use <see cref="IsReadableRow"/> instead.
+    /// Cache reuse requires a matching captured revision for every contributing body.
+    /// First reads use <see cref="IsReadableRow"/>.
     /// </summary>
     public static bool IsCurrent(ModelDependencyResolution resolution)
     {
@@ -213,10 +236,7 @@ public sealed class ModelDependencyResolver
 
         foreach (ModelDrawDependency draw in resolution.Draws)
         {
-            // The selected material body and every distinct candidate that
-            // contributed to its equivalence must still describe the captured
-            // source revision. Checking only mesh/skin/bitmaps would leave a
-            // changed material silently reusable.
+            // An equivalent material candidate can change independently of the selected body.
             if (draw.Material is { } material
                 && !IsVerifiedCurrentRow(material.ArchivePath, material.Revision))
             {
@@ -357,23 +377,19 @@ public sealed class ModelDependencyResolver
 
     private ModelTextureEvidence ResolveTexture(
         MaterialEvidence material,
+        MaterialSlot slot,
         ModelDependencyRequest request,
         CancellationToken cancellationToken)
     {
-        MaterialSlot? slotZero = material.Data.Slots.FirstOrDefault(
-            slot => slot.Index == 0);
-        if (slotZero is null)
+        if (slot.TextureHash == 0)
         {
             return MissingTexture(ModelTextureKind.MissingSlot);
         }
 
-        // The material stores a hash reference, not an archive-qualified body.
-        // Apply the shared physical-body equivalence rule inside the union of
-        // the model's material/skin/mesh archives. Every body in that context
-        // must still agree; a hash with no context copy falls back to all
-        // catalog occurrences rather than guessing an archive.
+        // A material stores a hash without an archive. All copies in the model's
+        // context must agree; if none exist there, compare all catalog copies.
         BodyOccurrenceResolution resolution = _bitmapBodies.Resolve(
-            slotZero.TextureHash,
+            slot.TextureHash,
             PreferredArchives(request, material.Archives),
             cancellationToken);
         List<string> diagnostics = resolution.Diagnostics.ToList();
@@ -393,7 +409,7 @@ public sealed class ModelDependencyResolver
             && (resolution.Kind is BodyOccurrenceKind.Single or BodyOccurrenceKind.Equivalent))
         {
             diagnostics.Add(
-                $"texture 0x{slotZero.TextureHash:X16} has no fully verified body; "
+                $"texture 0x{slot.TextureHash:X16} has no fully verified body; "
                 + "no occurrence was selected.");
         }
 
@@ -406,6 +422,9 @@ public sealed class ModelDependencyResolver
                 _ => ModelTextureKind.UnavailableBitmap,
             };
         AssetEntry? selected = accepted ? resolution.RepresentativeRow : null;
+        IReadOnlyList<BodyKey> acceptedBodies = accepted
+            ? AcceptedBodies(resolution)
+            : Array.Empty<BodyKey>();
         ModelBitmapGroupKind groupKind = candidates.Count == 0
             ? resolution.Kind == BodyOccurrenceKind.Missing
                 ? ModelBitmapGroupKind.Missing
@@ -418,11 +437,53 @@ public sealed class ModelDependencyResolver
             diagnostics);
         return new ModelTextureEvidence(
             kind,
-            slotZero.Index,
-            slotZero.TextureHash,
+            slot.Index,
+            slot.TextureHash,
             selected,
             [group],
-            diagnostics);
+            diagnostics)
+        {
+            AcceptedBodies = acceptedBodies,
+        };
+    }
+
+    private static IReadOnlyList<BodyKey> AcceptedBodies(
+        BodyOccurrenceResolution resolution)
+    {
+        List<BodyKey> bodies = new(resolution.AcceptedRows.Count);
+        HashSet<BodyKey> seen = new(BodyKey.PhysicalComparer);
+        foreach (AssetEntry row in resolution.AcceptedRows)
+        {
+            if (BodyKey.TryCreate(row, out BodyKey body, out _) && seen.Add(body))
+            {
+                bodies.Add(body);
+            }
+        }
+
+        return PublishedList<BodyKey>.Copy(bodies);
+    }
+
+    private IReadOnlyList<ModelSlotTexture> ResolveSlots(
+        MaterialEvidence material,
+        ModelTextureEvidence slotZero,
+        ModelDependencyRequest request,
+        CancellationToken cancellationToken)
+    {
+        List<ModelSlotTexture> slots = new(material.Data.Slots.Count);
+        foreach (MaterialSlot slot in material.Data.Slots)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ModelTextureEvidence evidence = slot.Index == 0
+                ? slotZero
+                : ResolveTexture(material, slot, request, cancellationToken);
+            slots.Add(new ModelSlotTexture(
+                slot.Index,
+                MaterialSlotRoles.Role(slot.Index).Binding,
+                slot.TextureHash,
+                evidence));
+        }
+
+        return slots;
     }
 
     private static ModelTextureEvidence MissingTexture(ModelTextureKind kind) =>

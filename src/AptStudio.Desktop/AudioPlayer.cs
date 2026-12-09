@@ -323,7 +323,6 @@ internal sealed class AudioPlayer : IDisposable
             Size = 0,
         };
 
-        // Test-only injection point, immediately before the pre-Open checkpoint.
         _hooks?.BeforeOpen?.Invoke();
 
         // Checkpoint before Open: only the slots and reader exist, so release
@@ -419,7 +418,6 @@ internal sealed class AudioPlayer : IDisposable
             throw;
         }
 
-        // Test-only injection point, immediately before the commit lock.
         _hooks?.BeforeCommit?.Invoke();
 
         Exception? startError = null;
@@ -554,7 +552,6 @@ internal sealed class AudioPlayer : IDisposable
             return StopOutcome.CleanupPending;
         }
 
-        // Test-only injection point, immediately before the bounded join.
         _hooks?.BeforeStopJoin?.Invoke();
 
         if (!thread.Join(_stopJoinTimeoutMilliseconds))

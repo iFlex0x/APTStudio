@@ -110,6 +110,7 @@ internal sealed class PoseScene
         MeshGeometry? Geometry(ulong hash) => Projection(hash).Geometry;
         int? Verts(ulong hash) => Geometry(hash)?.Positions.Length;
 
+        ModelSource.RequireCurrent(skinRow);
         SkinData skin;
         using (FileStream stream = new(
             skinRow.BodyArchivePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
@@ -119,6 +120,7 @@ internal sealed class PoseScene
                 meshShape: hash => Projection(hash).Surface?.SkinShape);
         }
 
+        ModelSource.RequireCurrent(skinRow);
         SkinDeformer deformer = SkinDeformer.Create(skin, skeleton, Geometry);
         return new PoseScene(
             deformer, skeleton, deformer.Deform(null), diagnostics.ToArray());
@@ -204,19 +206,6 @@ internal sealed class PoseScene
         Binding = AnimationClipBinding.Create(clip, Skeleton);
         _sampleTracks = new Quaternion?[Binding.BoneCount];
         return Binding;
-    }
-
-    public MeshGeometry Deform(int frame)
-    {
-        if (Binding is null)
-        {
-            return BindPose;
-        }
-
-        int clamped = Math.Clamp(frame, 0, Binding.FrameCount - 1);
-        _sampleTracks ??= new Quaternion?[Binding.BoneCount];
-        Binding.SampleTracksInto(_sampleTracks, clamped);
-        return Deformer.DeformAbsoluteTracks(_sampleTracks);
     }
 
     /// <summary>

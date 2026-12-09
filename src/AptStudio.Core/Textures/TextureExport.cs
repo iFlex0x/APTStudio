@@ -10,18 +10,8 @@ namespace AptStudio.Core.Textures;
 
 public static class TextureExport
 {
-    // The destination must come from OutputDestination.Create, so the game
-    // folder boundary check already ran before the source is read. The weak
-    // path revision is checked before the open and against the opened handle;
-    // the body header and full row extent are then checked before payload
-    // reads. The atomic commit rechecks only the weak path revision, not the
-    // header or payload. Decode finishes before AtomicFile touches the disk; the PNG is then
-    // streamed into its exclusively opened temp file, so the compressed image is
-    // never buffered whole. A failed write may leave an empty directory, but
-    // never a partial PNG and never a replaced destination. This is a weak
-    // change detector: a same-length replacement that also preserves the
-    // timestamp and body header is not detected. A null revision means no
-    // detector was captured.
+    // The header and extent are checked on the open stream. Commit rechecks only
+    // the path revision, which cannot detect a replacement preserving length and timestamp.
     public static DecodedTexture ExportPng(TextureEntry texture, OutputDestination destination)
     {
         ArgumentNullException.ThrowIfNull(texture);
@@ -35,13 +25,8 @@ public static class TextureExport
     public static void WritePng(TextureEntry texture, OutputDestination destination) =>
         WritePng(texture, destination, beforeCommit: null);
 
-    // Caller-owned commit authority for an export that already holds a session
-    // lease. beforeCommit runs before the source check at both atomic commit
-    // points; beforeMove is the one-way publication permit. The PNG is decoded
-    // before the temp is created and then streamed row by row, so a decode
-    // failure leaves no temp or directory. The shared AtomicFile path owns
-    // cleanup and the move. The permit covers decode and write so a second
-    // image-sized operation cannot overlap this one after decode returns.
+    // Hold the decode lease through encoding to bound overlapping image buffers.
+    // beforeMove grants the caller's publication permit after the final source check.
     public static void WritePng(
         TextureEntry texture,
         OutputDestination destination,
@@ -64,21 +49,83 @@ public static class TextureExport
             cancellationToken);
     }
 
-    // Byte-returning convenience API retained for callers that need the encoded
-    // PNG in memory. Product Desktop exports use WritePng's streaming path.
-    public static byte[] EncodePng(TextureEntry texture)
+    public static byte[] EncodePng(TextureEntry texture) => EncodePng(texture, default);
+
+    internal static byte[] EncodePng(TextureEntry texture, CancellationToken cancellationToken)
+    {
+        return EncodePng(texture, cancellationToken, out _);
+    }
+
+    internal static byte[] EncodePng(
+        TextureEntry texture,
+        CancellationToken cancellationToken,
+        out bool opaqueWhite)
     {
         ArgumentNullException.ThrowIfNull(texture);
-        using TextureWorkLimiter.Lease lease = TextureWorkLimiter.Shared.Acquire();
-        DecodedTexturePixels image = ReadPixels(texture, TextureSource.IsCurrent);
+        using TextureWorkLimiter.Lease lease =
+            TextureWorkLimiter.Shared.Acquire(cancellationToken);
+        DecodedTexturePixels image = ReadPixels(
+            texture, TextureSource.IsCurrent, cancellationToken: cancellationToken);
+        opaqueWhite = image.IsOpaqueWhite();
+        byte[] png = EncodePng(image, cancellationToken);
+        TextureSource.RequireCurrent(texture);
+        return png;
+    }
+
+    internal static DecodedTexturePixels ReadPixels(
+        TextureEntry texture,
+        CancellationToken cancellationToken)
+    {
+        using TextureWorkLimiter.Lease lease =
+            TextureWorkLimiter.Shared.Acquire(cancellationToken);
+        return ReadPixels(texture, TextureSource.IsCurrent, cancellationToken: cancellationToken);
+    }
+
+    internal static byte[] EncodePng(
+        DecodedTexturePixels image,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(image);
         using MemoryStream output = new();
-        PngWriter.WriteRgbaRows(output, image.Width, image.Height, image.CopyRow);
+        PngWriter.WriteRgbaRows(output, image.Width, image.Height, (row, destination) =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            image.CopyRow(row, destination);
+        });
         return output.ToArray();
     }
 
-    // The predicate and opener are test seams for staging a source change and
-    // a cleanup fault at the open boundary; production passes the shared
-    // TextureSource policy and the ordinary read-only file opener.
+    internal static byte[] EncodePngWithAlpha(
+        DecodedTexturePixels image,
+        DecodedTexturePixels alpha,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(alpha);
+        if (image.Width != alpha.Width || image.Height != alpha.Height)
+        {
+            throw new InvalidDataException(
+                $"opacity map {alpha.Width}x{alpha.Height} does not match "
+                + $"base color {image.Width}x{image.Height}.");
+        }
+
+        byte[] source = new byte[image.Width * 4];
+        byte[] opacity = new byte[alpha.Width * 4];
+        using MemoryStream output = new();
+        PngWriter.WriteRgbaRows(output, image.Width, image.Height, (row, destination) =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            image.CopyRow(row, source);
+            alpha.CopyRow(row, opacity);
+            source.CopyTo(destination);
+            for (int x = 0; x < image.Width; x++)
+            {
+                destination[x * 4 + 3] = opacity[x * 4];
+            }
+        });
+        return output.ToArray();
+    }
+
     internal static void WritePng(
         TextureEntry texture,
         OutputDestination destination,
@@ -121,12 +168,13 @@ public static class TextureExport
     private static DecodedTexturePixels ReadPixels(
         TextureEntry texture,
         Func<TextureEntry, bool> isCurrent,
-        Func<string, FileStream>? openFile = null)
+        Func<string, FileStream>? openFile = null,
+        CancellationToken cancellationToken = default)
     {
         FileStream stream = OpenCurrent(texture, isCurrent, openFile);
         try
         {
-            DecodedTexturePixels image = TextureDecoder.DecodeMip0Pixels(stream, texture);
+            DecodedTexturePixels image = TextureDecoder.DecodeMip0Pixels(stream, texture, cancellationToken);
             stream.Dispose();
             return image;
         }

@@ -119,34 +119,18 @@ public sealed record AnimationData(
     public const uint BaseBlockBits = 142;
 
     /// <summary>
-    /// Discovery evidence for the packed bone table.
-    /// <see cref="AnimationTableDiscovery.None"/> means no table was selected
-    /// and the scan was not exhausted: discovery was either not attempted for
-    /// this encoding, or it was attempted and found no candidate without
-    /// exhausting the record budget. An attempted scan that exhausts is not
-    /// <see cref="AnimationTableDiscovery.None"/>; it reports
-    /// <see cref="AnimationTableDiscovery.ScanExhausted"/> true with
-    /// <see cref="AnimationTableDiscovery.Found"/> false and a null selection,
-    /// because bone exhaustion is fail-closed. This additive init property
-    /// keeps the positional constructor and <c>with</c> expressions working,
-    /// and caller-constructed data defaults to
-    /// <see cref="AnimationTableDiscovery.None"/>. It participates in record
-    /// equality and <c>ToString</c>; no current consumer compares or prints
-    /// whole <see cref="AnimationData"/> instances.
+    /// Discovery evidence for the packed bone table. <see cref="AnimationTableDiscovery.None"/>
+    /// means no table was selected and the scan was not exhausted. An exhausted
+    /// scan reports <see cref="AnimationTableDiscovery.ScanExhausted"/> with no
+    /// selection because bone exhaustion is fail-closed.
     /// </summary>
     public AnimationTableDiscovery BoneTable { get; init; } = AnimationTableDiscovery.None;
 
     /// <summary>
-    /// Discovery evidence for the frame table.
-    /// <see cref="AnimationTableDiscovery.None"/> means no table was selected
-    /// and the scan was not exhausted: discovery was either not attempted for
-    /// this encoding, or it was attempted and found no matching candidate
-    /// without exhausting the candidate cap. An attempted scan that exhausts is
-    /// not <see cref="AnimationTableDiscovery.None"/>; it reports
-    /// <see cref="AnimationTableDiscovery.ScanExhausted"/> true, and may retain
-    /// a provisional first match. This additive init property participates in
-    /// record equality and <c>ToString</c>; no current consumer compares or
-    /// prints whole <see cref="AnimationData"/> instances.
+    /// Discovery evidence for the frame table. <see cref="AnimationTableDiscovery.None"/>
+    /// means no table was selected and the scan was not exhausted. An exhausted
+    /// scan reports <see cref="AnimationTableDiscovery.ScanExhausted"/> and may
+    /// retain a provisional first match.
     /// </summary>
     public AnimationTableDiscovery FrameTable { get; init; } = AnimationTableDiscovery.None;
 
@@ -272,8 +256,7 @@ public sealed record AnimationData(
                 }
                 else
                 {
-                    // Legacy bodies with a different prefix or unmeasured arrays
-                    // keep the previously shipped inferred stream origin. They are
+                    // A different prefix or unmeasured arrays keep the inferred stream origin. They are
                     // not reported as verified and the clip reader marks them
                     // experimental. The narrower scan preserves the old fallback
                     // boundary, including its fail-closed exhaustion result.

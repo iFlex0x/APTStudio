@@ -370,7 +370,7 @@ does not perform the height or chain check.
 | Key | Family | Unit bytes | Preview codec |
 |---:|---|---:|---|
 | 0x06, 0x15 | linear4 | 4 | neutral white for the verified all-FF 0x06 payload; otherwise none |
-| 0x0C | linear2 | 2 | R16 unsigned normalized, displayed as luminance |
+| 0x0C | linear2 | 2 | R16 unsigned normalized; 8-bit preview, 16-bit sidecar |
 | 0x11 | linear8 | 8 | none; channel encoding not established |
 | 0x19 | linear16 | 16 | none; channel encoding not established |
 | 0x13, 0x16 | volume | 0 | none; volume layout is not decoded |
@@ -410,11 +410,67 @@ The 0x0C R16 interpretation is unsigned normalized. Corpus samples form a
 continuous height-like field centred near `0x7FFF`; the decoded 2048x2048
 control is a coherent topographic image rather than noise. 0x11, 0x15 and
 0x19 have no established channel encoding and stay unsupported. The 0x06
-neutral bitmap is accepted only when every byte of the selected mip is `0xFF`;
-that is the measured opaque-white diffuse use (25,352 slot-0 references in the
-installed corpus). A nonuniform 0x06 image is a linear image whose channel
-order is not established, so it stays unsupported instead of being painted
-with a guessed order.
+key is header-eligible for base color, but decoding succeeds only when every
+byte of the **selected mip's stored slice** is `0xFF`; the decoder then returns
+opaque white. This is the measured neutral diffuse use (25,352 slot-0
+references in the full material census; 21,624 in the mesh-declared subset
+below). A nonuniform selected mip is a linear image whose channel order is not
+established, so it stays unsupported instead of being painted with a guessed
+order.
+
+### Measured corpus coverage
+
+The following inventory was read from the installed Resonance 1.3.0.0 corpus
+on 2026-12-08 with `AssetCatalog` and `MaterialDecoder`. Counts are logical
+bitmap rows and distinct physical bodies (`body archive + body offset`).
+`Header eligible` is `TextureDecoder.CanDecodeMip0`; `Base eligible` is
+`TextureDecoder.CanUseAsBaseColor`. These are header predicates, not proof
+that every body decodes: payload checks, the 0x06 all-FF rule, LZ4 framing,
+and resource limits are applied later. A logical row can carry the same
+physical body under several names.
+
+| Low key | Raw keys | Rows | Bodies | Header eligible | Base eligible | Note |
+|---:|---|---:|---:|---:|---:|---|
+| 0x06 | 0006, 0206 | 647 | 98 | 647 | 647 | Only the all-FF 4x4 neutral payload is accepted |
+| 0x0C | 000C | 628 | 336 | 628 | 0 | R16 unsigned normalized scalar |
+| 0x11 | 0011, 0211 | 561 | 219 | 0 | 0 | linear8, channel encoding not established |
+| 0x15 | 0015 | 14 | 1 | 0 | 0 | linear4, channel encoding not established |
+| 0x19 | 0219 | 6 | 1 | 0 | 0 | linear16, channel encoding not established |
+| 0x13 | FF13 | 8,104 | 4,248 | 0 | 0 | volume layout not decoded |
+| 0x16 | FF16 | 2,026 | 1,062 | 0 | 0 | volume layout not decoded |
+| 0x1B | 001B, 021B | 43,417 | 6,255 | 43,379 | 43,417 | BC1; 38 non-flat or multi-surface rows are not previewed |
+| 0x1D | 001D, 021D | 61,780 | 11,203 | 61,761 | 61,780 | BC3; 19 non-flat or multi-surface rows are not previewed |
+| 0x1E | 001E, FF1E | 9,166 | 2,983 | 9,164 | 0 | BC4-class auxiliary data; 2 multi-surface rows are not previewed |
+| 0x20 | 0020, 0220 | 1,123 | 155 | 1,123 | 0 | BC5-class auxiliary data |
+| 0x21 | 0021, 0221 | 5,519 | 2,824 | 60 | 0 | BC6H; 5,459 cube rows are not previewed |
+| 0x23 | 0023, 0223 | 1,113 | 567 | 1,037 | 1,113 | BC7; 76 volume rows are not previewed |
+
+The scan covered 134,104 logical rows and 29,952 physical bodies. Cube rows
+total 5,489, volume rows 10,215, and multi-surface rows 5,509. The raw key is a
+16-bit field; the observed high-byte groups are `0x02xx` and `0xFFxx`. The low
+byte selects the established family/codec and passes the current chain checks;
+no separate meaning for the high byte is established. No unknown low-byte
+identifier was observed; unsupported coverage is the known 0x11/0x15/0x19,
+volume and non-flat families, not an unidentified codec.
+
+A separate physical-body decode census distinguishes header eligibility from
+successful decoding: 21,583 bodies were header-eligible, 21,574 decoded, and 9
+failed. The failures were five `0x0006` and four `0x0206` bodies whose selected
+mip was not the all-FF neutral pattern. The 0x0211 linear8 group has 129
+physical bodies and zero header-eligible entries; it is not a hidden codec.
+
+The model-declared material join used the counted link-block name arrays from
+every physical `Mesh_Z` body. It found 58,779 distinct declared material names
+and 224,197 material occurrences. All 224,197 occurrences have slot 0. The
+slot-0 references use only `0x06` (21,624), `0x1B` (148,489), `0x1D` (1),
+`0x23` (117), `0x21D` (53,928) and `0x223` (38); each is base-color-eligible
+under the header rules above and the reported slot-0 draws additionally
+completed decode. The unsupported auxiliary keys occur in other filled slots
+(`0x1E` 34,092; `0x20` 2,634; `0x21` 128; `0x11` 463; `0x0211` 976; `0x19` 5;
+plus the remaining raw variants), which confirms that a slot-0-only preview
+cannot claim complete material coverage. 916 slot references name several raw
+format keys for one texture hash; the occurrence-level selection rule remains
+required.
 
 ## Meshes
 
@@ -564,8 +620,48 @@ appear in auxiliary layers such as slot 2, 3, 8, 23, 27-30 and 48 and are not
 base color. Alpha is present in some slot-0 bodies, including measured
 punch-hole coverage on `CODE_HAIR`, `CODE_HAIR_HQ`, `CODE_SPEEDTREE_LEAF` and
 `CODE_FOLIAGE_TREE`, but no cutoff, blending or decal rule is established; the
-preview therefore forces opaque RGB and applies no alpha test. Geometry is
-drawn two-sided. Unposed mesh, thumbnail and bind-pose skin shading uses the
+preview therefore forces opaque RGB and applies no alpha test.
+
+`CODE_CORNEA` is a confirmed transparent overlay, not an opaque white surface.
+On skin `1A7085B8653C17DB` part 6 (`173579AE0D870E51`) draw 0 is `CODE_EYE`
+with slot 0 `9FFED3071A920898`; draw 1 is `CODE_CORNEA` with slot 0 the
+verified 4x4 neutral white bitmap. Painting draw 1 opaque covers the iris. The
+preview omits that draw and reports it as transparent. This is a per-material
+policy for one measured code, not a general transparency model; other alpha,
+blend and decal behavior remains unapplied.
+
+`CODE_EMISSIVE_RANDOM_BLEND_EROSION` is the other measured effect overlay.
+All 20 material occurrences use one slot pattern: neutral white slot 0 plus
+emissive and custom masks and no base-color texture. On Sophia part 5
+(`309C6252D0E5BABA`) the mesh repeats the body coverage and paints long white
+sleeves over the real underdress and skin. The preview omits this code as a
+transparent/effect draw; the draw stays in the surface and is counted in the
+transparent diagnostic. This is a code-level policy supported by the complete
+slot pattern, not a character-specific exclusion.
+
+The 0x06 neutral bitmap is still decoded and its white pixels are available.
+A draw whose slot 0 is the verified all-FF neutral bitmap is reported as
+`neutral white`. On a skin part, a control-mask value in the stride-32
+`R8G8B8A8_UNORM` attribute at `+28..31` is the measured auxiliary-overlay
+pattern: the material has no base-color texture and the mesh overlaps the
+ordinary character. The preview omits that draw and reports it as auxiliary;
+the ordinary character and its real textures remain. This is a structural
+heuristic (neutral-white slot 0 plus a measured control-mask shape), not an
+exclusion of every neutral-white mesh and not proof of auxiliarity. Arbitrary
+vertex colors and the all-FF sentinel are kept. Standalone meshes keep every
+draw, including the neutral-white COMMON control, because the rule was sampled
+in the context of composite skins.
+
+The `+28..31` bytes are preserved as an original mesh attribute under the
+application attribute name `_APT_VERTEX_COLOR` when auxiliary geometry is
+exported. They are not used as automatic base color. A 010 template calls them
+`COLOR` as `R8G8B8A8_UNORM`, while the standalone Mesh_Z importer records the
+all-`FF` sentinel for ordinary stride-32 vertices. The field's use as final
+albedo is not established, and the saturated red/blue gradients in the
+auxiliary meshes are not applied as surface color. Stride 36 uses `+28` for a
+second UV pair and has no color field in the measured layout.
+
+Geometry is drawn two-sided. Unposed mesh, thumbnail and bind-pose skin shading uses the
 stored +16..18 normals when every projected stream carries them and falls back
 to face normals otherwise; the posed preview receives deformed positions
 without transformed normals and therefore uses face normals. A raw bitmap needs
@@ -577,6 +673,141 @@ preview keeps at most 32 MiB of decoded images per composite and reports every
 texture it had to drop. A 16 MiB decoded-body budget applies to LZ4 because that
 storage requires expanding the whole chain; raw chains bypass it because only
 the selected mip is read.
+
+### glTF/GLB export
+
+`exportmodel` writes binary glTF 2.0. One skin part becomes one glTF mesh, and
+each `MeshDraw` becomes one primitive, so part boundaries and draw material
+assignments survive export. The four modes are `geometry` (positions, normals
+and indexed triangles), `textured` (adds UVs, materials, textures and tangents),
+`rigged` (adds joints and weights) and `rigged-textured` (all attributes).
+Positions and stored normals are exported in every mode; first UVs, tangents and
+materials are exported only in textured modes. Normals are normalized because
+the stored signed-byte values are not unit length. Tangents are generated from
+positions, normals and UVs; the fourth packed tangent byte is not trusted for
+handedness. Second UVs and morphs are not exported. A standalone mesh uses a
+unique skin-part packet sequence for multi-draw material order; incompatible
+bindings are reported as ambiguous. Rigged modes never substitute a static pose
+for a missing skeleton.
+
+No axis or scale conversion is applied. The measured game geometry is Y-up,
+which is the glTF convention; Blender's importer converts that to its Z-up
+scene. Stored units are preserved. Triangle
+winding is reversed from `(a,b,c)` to `(a,c,b)` because measured game faces wind
+clockwise relative to the stored normals. On Sophia, 387,610 of 388,069
+measurable faces opposed their vertex normals before correction and only 593
+remained opposed after it; the residual cases have internally inconsistent
+stored normals, not a second global convention.
+
+### Material bindings
+
+Textured exports resolve every populated material slot, not only slot 0.
+
+| glTF input | Source | Evidence |
+|---|---|---|
+| base color | slot 0 `sDiffuse`, full-resolution PNG | verified base-color slot |
+| normal | slot 3 `sNormal` when present, otherwise derived from slot 13 | slot 3 is a direct normal map; BC5 Z is reconstructed |
+| metallic-roughness | derived from slot 13 `sNormalRoughMetal` | LinteX conversion: R metal, B rough; glTF uses G rough, B metal |
+| occlusion | slot 38 `sOcclusion` when present | named occlusion slot; R channel drives glTF occlusion |
+| emissive | slot 15 `sEmissive` when unambiguous | named emissive slot |
+| opacity | slot 7 `sOpacity` / slot 41 `sAlphaBlendMask`, or slot-0 alpha for measured alpha families | explicit slot or measured hair/foliage/cornea codes |
+
+The slot-13 packed mapping is taken from LinteX's `_make_surface_maps`
+conversion (read-only reference; no code copied): R = metalness, G = normal X,
+B = roughness, A = normal Y. Decoded character samples agree with that split
+(G/A near 0.5 on flat surfaces, B varying as roughness, R low). The normal map is
+reconstructed as `R=G`, `G=A`, `B=sqrt(1-X^2-Y^2)`, and the metallic-roughness
+map as `G=B`, `B=R`. The normal Y direction follows that reference and Blender
+visual comparison, not an independent game-frame oracle; it remains an
+assumption at the renderer level. The textures are embedded at full resolution
+and deduplicated by content. Materials whose code is `CODE_SSS*`, `CODE_SKIN*`,
+`CODE_EYE` or `CODE_CORNEA` set `metallicFactor = 0`; other materials use the
+stored metalness channel. `doubleSided` remains true.
+
+A known alpha family (`CODE_HAIR*`, `CODE_FOLIAGE*`, `CODE_SPEEDTREE*`,
+`CODE_DIFFUSE_OPACITY_MASK`, `CODE_GLASS*`, `CODE_CORNEA`) uses `alphaMode =
+BLEND` with the stored slot-0 alpha, or a slot 7/41 opacity map composited into
+the base-color PNG. The measured eyebrow and eyelash materials use
+`CODE_DIFFUSE`, a control-mask `+28..31` surface and a non-opaque base texture;
+those are exported with `BLEND`. A measured lash card can carry its own
+`CODE_DIFFUSE` record without the control mask while sharing the same slot-0
+base-color body as a control-mask eyebrow/eyelash draw in the same skin. That
+shared texture is treated as the established alpha family and exported with
+`BLEND`; unrelated diffuse materials stay opaque. Other materials stay opaque
+even when their BC3 alpha channel is nonzero, because no general cutoff or
+blend rule is established.
+
+The measured cloth-fringe draws (`B68C7A6EED17345F` and `422FE617F6E0C4F6`)
+use `CODE_SSS` material `072AEFEEEC238DAA` with the 1024x1024 slot-0 atlas
+`7D59AC131867FF0D`; the atlas alpha is the only mask (77% zero, no slot 7/41).
+A Blender control with the slot-0 alpha connected and `BLEND` produces the
+individual strands instead of opaque cards. The material code does not
+establish that alpha behavior, and no independent mask or tint input was
+found. The exporter therefore leaves this fringe opaque and records the
+limitation rather than adding a general `CODE_SSS` alpha rule.
+
+Auxiliary effect overlays are omitted from the visible-model skin export. The
+measured pattern is neutral-white slot 0 plus a control-mask `+28..31` attribute:
+a mid-gray RGB, two near-zero channels, a fixed 128 or near-white channel, or one
+dominant near-white channel. Arbitrary per-vertex colors do not match, so an
+ordinary neutral-white part with arbitrary color data stays in the visible
+model. The measured `CODE_EMISSIVE_RANDOM_BLEND_EROSION` effect geometry is
+also omitted by its established code; on Theseus it is the light shirt-shaped
+overlay at `part_24_0x5E46DAA1B282CDE6` with material
+`0xC9B3E820E6BE94D3`. Standalone mesh exports do not apply this filter. A 120-skin sample
+(1,217 parts) flagged 64 control-mask parts; the
+same sample kept 120 sentinel-white parts and 10 white parts with arbitrary
+colors. On Sophia the rule removes parts 04, 05, 21, 23, 68 and 71 but keeps the
+underlying character, eyes, cornea and real fabric parts. Every omitted part is
+reported. `--include-auxiliary` exports the complete source geometry, including
+those parts with weights, textures and `_APT_VERTEX_COLOR`; it applies to
+geometry-only and textured modes alike. An included effect overlay is not forced
+invisible: it keeps its base color, emissive/auxiliary textures and
+normal/roughness maps where they resolve. The ordinary preview hides these
+overlays by the same structural rule.
+
+`--textures` writes a sibling `<model>_textures` folder with the associated
+slot textures of exported draws, including slots with no standard glTF
+binding. Use `--include-auxiliary` to collect the omitted overlays' slots.
+Files are named by material hash, slot index, binding, texture hash and a short
+physical-body tag. Repeated references with identical PNG output are written
+once; later manifest rows reuse that file and say `shared decoded body`. This
+keeps different contextual bodies distinct before output deduplication. Full mip-0 channel data is
+written for every decoded format: BC1/BC3 keep all four decoded channels, BC4
+uses 8-bit single-channel grayscale PNG, R16 preserves its 16-bit grayscale
+samples, and BC5 keeps R/G. `textures.txt` records the slot, binding, hash,
+dimension, raw format key and notes. Ambiguous, missing or unsupported bodies
+are listed explicitly rather than silently omitted. BC6H is the only lossy
+sidecar conversion: only the existing tone-mapped 8-bit display form is
+available, and the manifest says the HDR values are not preserved. R16 sidecars
+keep all 16 bits; only their on-screen preview is 8-bit.
+
+The measured eye-cover draw is `CODE_CORNEA` on Theseus and Sophia. One
+measured skin (`0F886A71C91D62F6`, part `3F3A86A6EC1480A0`) stores the same
+neutral-white 4x4 slot-0 and 32x32 normal pair as `CODE_DIFFUSE` beside a
+`CODE_EYE` draw. The ordinary export keeps that primitive and its weights but
+publishes `alphaMode = BLEND` with factor alpha 0 and no surface maps, so the
+decoded iris and sclera remain visible. `--include-auxiliary` retains the
+documented faint white approximation (0.1) with the associated maps for
+complete inspection. The cornea geometry, primitive, weights and textures are
+preserved in that complete path.
+
+`KHR_materials_transmission` was tested on the same cornea. Blender imported
+transmission weight 1 and IOR 1.376 with refraction enabled, but EEVEE rendered
+it as dark glass unless the scene enabled raytracing; Cycles was clear. It is
+therefore not used for ordinary exports, which must stay clear without renderer
+setup. This remains a visual approximation, not the game shader. Slot 22
+`sWetnessAO` and slot 24 `sMetalRoughAO` lack established channel orders and
+remain sidecar inputs. Ambiguous emissive or wetness candidates are reported
+without forcing a binding.
+
+Rigged export uses the skeleton bone order as the joint order. Joint nodes carry
+the bind-local transform, the skin stores inverse bind matrices, and
+`JOINTS_0/WEIGHTS_0` plus `JOINTS_1/WEIGHTS_1` preserve up to eight influences.
+Duplicate palette slots are combined, weights are normalized, and a rigid
+stride-12 vertex exports one influence at weight 1. Rigged export refuses a
+skin without an authoritative skeleton; request a static mode to export its
+bind pose.
 
 ## Skins
 
@@ -780,8 +1011,9 @@ The unpacked body starts with an `i32` bone count (1 to 4096), followed by
 | +0x0C4 | u64 | bone name hash; must be nonzero |
 | +0x0CC | u64 | owner hash; must equal the skeleton name hash |
 | +0x0D4 | 16 x f32 | 4x4 bind matrix, row-major; translation is at +0x104 |
-| +0x120 | i32 | parent index, `-1` or `0..count-1` |
-| +0x124 | i32 | first-child index, `-1` or `0..count-1` |
+| +0x11C | i32 | parent index, `-1` or `0..count-1` |
+| +0x120 | i32 | next sibling index, `-1` or `0..count-1` |
+| +0x124 | i32 | previous sibling index, `-1` or `0..count-1` |
 
 All 16 matrix elements are checked with `float.IsFinite`; non-finite values
 are rejected. The fourth matrix column must be `(0,0,0,1)` within `1e-3` in
@@ -791,11 +1023,13 @@ scale and translation are kept. Sheared or reflected bases are rejected.
 
 Parent indices are range-checked and parent cycles, including self-parent, are
 rejected at parse time by an iterative `O(count)` walk. Multiple roots remain
-legal. The first-child field is not checked for reciprocity because its
-semantics are not independently verified; it is exposed as stored. All
-136,765 measured first-child links were reciprocal with
-the referenced bone's parent index. The parser does not use that observation
-as a format requirement.
+legal. The `+0x120/+0x124` fields are reciprocal next/previous sibling links.
+They are range-checked but are not parent links, so the parent-before-child
+ordering rule does not apply: a next-sibling value normally points forward.
+A 474-bone control had 473 non-root bones with parent values below their own
+index, and all 333 nonempty sibling links were reciprocal; the retained Noesis
+importer also reads `+0x11C` as parent. The parser exposes the sibling fields
+as stored but does not use them to build the hierarchy.
 `SkinDeformer.BuildPose` independently guards parent cycles for directly
 constructed `SkeletonData`.
 
@@ -806,10 +1040,9 @@ the class bytes `AC 51 66 BA 8C 96 9F E7` and validating the total extent.
 Known limitations:
 
 - Hierarchy shape beyond parent acyclicity is not validated. In particular,
-  first-child values may disagree with parent links.
-- The first-child semantics are not independently verified. Reciprocity held
-  for all 136,765 measured links, but the field is still exposed as stored
-  and is not used to build the hierarchy.
+  sibling links may disagree with parent links.
+- The sibling fields are exposed as stored. Reciprocity held for all 333 links
+  in the 474-bone control, but they are not used to build the hierarchy.
 - Root-zero skins have no explicit skeleton authority. A probe of
   `001E81247A279CBA` found its 9 palette names match 219 distinct full
   skeleton palettes, so name overlap cannot select one; the UI keeps the
@@ -965,15 +1198,10 @@ not exhausted; it is not proof that no table exists. The inspection cap does not
 bound the outer offset scan or reconstruction of the selected table; those stay
 linear in the body length on the normal decoder path.
 
-Frame-table discovery scans at most 4,096 bytes in four-byte steps and considers
-at most 16 candidate counts (1 to 200,000). The maximum `u16` value must be
-within 2 of `duration * 60`; that 60 Hz relation is inferred. Discovery keeps
-the first matching candidate, counts later matches, and reports
-`Ambiguous = true` when more than one match was seen. The 16-candidate cap can
-stop the scan after a match was found; that match is provisional and
-`ScanExhausted = true` records that later offsets were not examined. Frame-table
-counts and discovery evidence are metadata only; they do not establish a
-verified table or playback support.
+Frame-table discovery keeps the first matching candidate, counts later matches,
+and sets `Ambiguous` when more than one was seen. Reaching the 16-candidate cap
+after a match makes that match provisional and sets `ScanExhausted`; the counts
+and evidence remain metadata only.
 
 All discovery evidence is byte-derived, but the table location, selection rule
 and format role remain inferred. A selected table is not verified format truth.

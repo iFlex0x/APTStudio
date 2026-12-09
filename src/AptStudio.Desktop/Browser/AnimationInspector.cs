@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Drawing;
-using System.Globalization;
 using AptStudio.Core.Animations;
 using AptStudio.Core.Assets;
 using AptStudio.Core.Games;
@@ -81,7 +80,7 @@ internal sealed class AnimationInspector : Panel
         Padding = new Padding(14, 13, 14, 10);
 
         _type.Text = "ANIMATION_Z · CLIP";
-        _type.ForeColor = BrowserVisual.Faint;
+        _type.ForeColor = Theme.Muted;
         _type.Font = BrowserVisual.Section;
         _type.Dock = DockStyle.Top;
         _type.Height = 15;
@@ -115,7 +114,7 @@ internal sealed class AnimationInspector : Panel
         _summary.Dock = DockStyle.Top;
         _summary.Height = 22;
         _hint.Font = BrowserVisual.RowSmall;
-        _hint.ForeColor = BrowserVisual.Faint;
+        _hint.ForeColor = Theme.Muted;
 
         _preview.Dock = DockStyle.Fill;
         BrowserVisual.Frame(_preview);
@@ -623,6 +622,10 @@ internal sealed class AnimationInspector : Panel
             if (CanPublish(token, cancellationToken))
             {
                 _clip = null;
+                _subtitle.Text = _animation is { } animation
+                    ? $"{AnimationText.SourceLabel(animation)} · clip unavailable"
+                    : "Clip unavailable.";
+                _summary.Text = ex.Message;
                 _candidate.Text = ex.Message;
                 _preview.ShowMessage(ex.Message, true);
             }

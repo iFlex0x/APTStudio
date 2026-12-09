@@ -51,18 +51,8 @@ internal sealed class TextureExportController : ExportCommandController
                 return;
             }
 
-            TextureOccurrence occurrence = new(
-                entry.NameHash,
-                entry.ArchivePath,
-                entry.BodyArchivePath,
-                entry.Row.BodyOffset,
-                entry.Bitmap!,
-                entry.Revision)
-            {
-                Extent = entry.Row.CompressedSize,
-            };
             TextureExportSelection selection = TextureExportSelection.Capture(
-                session, occurrence, texture);
+                session, texture);
             if (isCurrent is not null && !isCurrent())
             {
                 Report(SelectionChangedMessage);

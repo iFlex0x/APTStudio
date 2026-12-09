@@ -8,9 +8,8 @@ using AptStudio.Core.IO;
 namespace AptStudio.Core.Textures;
 
 /// <summary>
-/// Currency of a texture source relative to its captured revision. <see cref="Unverified"/>
-/// is the only state produced by a null revision: no detector exists, so the bytes are read
-/// best effort and must never authorize reuse of previously decoded data.
+/// Currency of a texture source relative to its captured revision. A null
+/// revision is <see cref="Unverified"/> and never authorizes decoded-data reuse.
 /// </summary>
 public enum TextureSourceState
 {
@@ -28,20 +27,16 @@ public enum TextureSourceState
 }
 
 /// <summary>
-/// Shared weak source-change policy for texture preview and export. The revision is a
-/// length plus last-write-time detector captured from the body file, not content identity.
-/// A null revision means the detector was unavailable; it is not evidence that the source
-/// is unchanged, and no caller may treat it as an identity claim. Reusing decoded bytes
-/// requires <see cref="TextureSourceState.VerifiedCurrent"/>; a first read may proceed
+/// Weak source-change policy for texture preview and export: length plus
+/// last-write time, not content identity. Reusing decoded bytes requires
+/// <see cref="TextureSourceState.VerifiedCurrent"/>; a first read may proceed
 /// best effort from <see cref="TextureSourceState.Unverified"/>.
 /// </summary>
 public static class TextureSource
 {
     /// <summary>
-    /// Classifies the source. A null revision is <see cref="TextureSourceState.Unverified"/>
-    /// without touching the path. A captured revision is re-statted; a missing or unreadable
-    /// path is <see cref="TextureSourceState.Unavailable"/> and a metadata mismatch is
-    /// <see cref="TextureSourceState.Changed"/>.
+    /// Classifies the source. A null revision is unverified; a captured revision
+    /// is re-statted and classified as current, changed or unavailable.
     /// </summary>
     public static TextureSourceState Classify(string path, SourceRevision? revision)
     {
@@ -124,13 +119,12 @@ public static class TextureSource
     }
 
     /// <summary>
-    /// Revalidates the body header on an already-open decode/export stream before payload bytes are
-    /// read. This is a structural body check, not content identity: it detects a changed header or
-    /// row extent, but not an index-row-only change, a payload-only change, or a same-length,
-    /// timestamp-preserving replacement that preserves the header. It adds one bounded header read
-    /// to each operation and must not be called from paint or cached-thumbnail lookup paths.
-    /// Entries without a parsed body-header offset (synthetic or crafted records) are outside this
-    /// structural contract and remain governed by the decoder's own extent checks.
+    /// Revalidates the body header on an already-open stream before payload
+    /// reads. This is a structural check, not content identity: it detects a
+    /// changed header or row extent, not an index/payload-only change or a
+    /// timestamp-preserving replacement. It must not run from paint or cached
+    /// thumbnail paths. Synthetic entries without a parsed header are governed by
+    /// the decoder's own extent checks.
     /// </summary>
     public static void RequireOpenedHeader(Stream stream, TextureEntry texture)
     {

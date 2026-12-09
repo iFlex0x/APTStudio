@@ -8,6 +8,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <Authors>iFlex0x</Authors>
     <Product>APTStudio</Product>
+    <Version>1.1.0</Version>
     <Copyright>Copyright (c) 2026 iFlex0x</Copyright>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
   </PropertyGroup>

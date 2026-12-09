@@ -15,8 +15,11 @@ internal static class CliCatalogFailures
     {
         foreach (CatalogFailure failure in failures)
         {
+            string name = Path.GetFileName(failure.Path);
             context.Error.WriteLine(
-                $"{Path.GetFileName(failure.Path)}: {failure.Message}");
+                failure.Message.Contains(name, StringComparison.Ordinal)
+                    ? failure.Message
+                    : $"{name}: {failure.Message}");
         }
 
         return FailedCount(failures);

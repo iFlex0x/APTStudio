@@ -82,22 +82,6 @@ public sealed record MaterialData
 
     public bool IsAnimation => Head.IsAnimation;
 
-    public void Deconstruct(
-        out MaterialHead Head,
-        out uint Version,
-        out string Code,
-        out ulong Mask,
-        out uint Refs,
-        out IReadOnlyList<MaterialSlot> Slots)
-    {
-        Head = this.Head;
-        Version = this.Version;
-        Code = this.Code;
-        Mask = this.Mask;
-        Refs = this.Refs;
-        Slots = this.Slots;
-    }
-
     public static MaterialData Parse(MaterialHead head, byte[] body, string source)
     {
         return Parse(head, body, source, 0);

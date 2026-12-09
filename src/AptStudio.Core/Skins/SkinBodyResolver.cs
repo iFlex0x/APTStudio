@@ -23,10 +23,6 @@ public sealed class SkinBodyResolver
             entries.Where(entry => entry.ClassHash == AssetClass.Skin));
     }
 
-    public static SkinBodyResolver Empty { get; } = new(Array.Empty<AssetEntry>());
-
-    public int Count => _index.Count;
-
     public IReadOnlyList<BodyOccurrence> Find(ulong nameHash) =>
         _index.Find(AssetClass.Skin, nameHash);
 

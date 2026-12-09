@@ -8,7 +8,6 @@ public static class AsoboHash
 {
     private const ulong Polynomial = 0x42F0E1EBA9EA3693;
 
-    /// <summary>Computes the hash of an ASCII asset name.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
     /// <exception cref="ArgumentException">
     /// <paramref name="text"/> contains a non-ASCII character.

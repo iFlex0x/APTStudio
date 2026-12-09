@@ -6,20 +6,10 @@ using AptStudio.Core.IO;
 
 namespace AptStudio.Desktop;
 
-// Batch exports choose a free name and then commit with overwrite disabled, so
-// a file another writer creates after the name check is never replaced. A lost
-// race retries with the next suffix instead of overwriting.
 internal static class BatchExport
 {
-    // Each retry takes the next free suffix. The bound stops a writer that keeps
-    // winning the same names from spinning the batch forever.
     internal const int MaxAttempts = 16;
 
-    // The caller owns the atomic write through the shared OutputDestination and
-    // AtomicFile path. This method only selects a collision-free name and retries
-    // a no-overwrite name collision; it never writes the file itself. Decode,
-    // encode and storage failures propagate unchanged. Cancellation before the
-    // caller's commit point leaves the target untouched.
     public static string Write(
         string gameRoot,
         string folder,
@@ -47,9 +37,7 @@ internal static class BatchExport
             }
             catch (AtomicFileCollisionException)
             {
-                // Another writer committed this name after ExportNames.Unique
-                // checked it. Unique already recorded the name, so the next
-                // attempt takes the following suffix without overwriting.
+                // Unique reserved this name locally; the next attempt takes a new suffix.
             }
         }
 

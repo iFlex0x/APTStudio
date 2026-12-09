@@ -19,7 +19,15 @@ were used to cross-check archive and resource layouts. The older
 templates by 0x5abe and contributors provide Ratatouille and Requiem
 comparisons. Separate Resonance mesh and skin templates of unconfirmed
 authorship suggested split mesh selectors and variable-length skin packets.
-APTStudio checks those structures against the game data. The
+APTStudio checks those structures against the game data. The owner-supplied
+LinteX files are `ResonanceAPlagueTaleLegacy_DPC_Extractor.py` (32,591 bytes,
+SHA-256 `48B21712505A99CD75560AC99B445632700A21E16CAC74AC4DA6FCC9A0C0BBED`)
+and `fmt_ResonanceAPlagueTaleLegacy_apti_mesh.py` (100,724 bytes, SHA-256
+`AB3AC7CC1753763DD4736F59E03A60BCF6DE4A4EC37A54BB613E757A3306D058`). The
+importer identifies itself as v0.8o for Resonance: A Plague Tale Legacy. It was
+read statically; Noesis was not available for execution against the corpus.
+Its slot order heuristic, first-texture diffuse selection and hardcoded
+multi-group permutation were not copied. The
 [ZounaBlender](https://github.com/ZounaModding/ZounaBlender) animation reader
 provided an older-format comparison; its channel records differ from
 Resonance's packed and frame-table layouts. These references are not bundled
@@ -28,6 +36,11 @@ or used as implementation code.
 The material slot order and binding names agree with the material table in
 the Resonance 1.3.0.0 executable. Authoring labels are display text; slot 8
 is displayed as `UVDestTex` while the executable uses `UVDistTex`.
+
+The BC6H decode cross-check used
+[texture2ddecoder](https://github.com/K0lb3/texture2ddecoder) (MIT wrapper;
+its BCn decoder derives from Perfare/AssetStudio, MIT) as an independent
+reader. No code was incorporated.
 
 ## Attribution
 

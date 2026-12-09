@@ -56,11 +56,7 @@ internal static class AnimationText
     public const string NominalPlayback = "nominal playback";
 
     public static string PlaybackStatus(AnimationClip clip) =>
-        clip.IsVerified
-            ? VerifiedPackedRotation
-            : clip.IsPartial
-                ? PartialPackedRotation
-                : PlaybackStatus(clip.IsExperimental);
+        PlaybackStatus(clip.IsExperimental, clip.IsVerified, clip.IsPartial);
 
     public static string PlaybackStatus(bool experimental) =>
         experimental ? ExperimentalPackedRotation : NominalPlayback;
@@ -82,18 +78,8 @@ internal static class AnimationText
             : $"{ExperimentalPackedRotationWarning} · {text}";
     }
 
-    public static string WithPackedWarning(string text, AnimationClip clip)
-    {
-        if (clip.IsVerified || clip.IsPartial)
-        {
-            string warning = clip.IsVerified
-                ? VerifiedPackedRotationWarning
-                : PartialPackedRotationWarning;
-            return string.IsNullOrEmpty(text) ? warning : $"{warning} · {text}";
-        }
-
-        return WithExperimentalWarning(text, clip.IsExperimental);
-    }
+    public static string WithPackedWarning(string text, AnimationClip clip) =>
+        WithPackedWarning(text, clip.IsExperimental, clip.IsVerified, clip.IsPartial);
 
     public static string WithPackedWarning(
         string text,

@@ -6,13 +6,8 @@ using K4os.Compression.LZ4;
 namespace AptStudio.Core.IO;
 
 /// <summary>
-/// Shared read protocol for resource bodies. Callers validate the row or
-/// object extent and the format-specific header/frame identity first.
-/// <see cref="ReadExactlyAt"/> validates the physical extent and seekability
-/// before allocating, then seeks and reads the full count;
-/// <see cref="ReadLz4Frame"/> decodes the block after an 8-byte frame whose
-/// sizes the caller already matched and applies the measured transient cap.
-/// Neither helper disposes the stream.
+/// Callers validate row extents and format identity, including LZ4 frame sizes.
+/// These reads validate the physical extent and leave the stream open.
 /// </summary>
 internal static class BodyRead
 {
@@ -30,8 +25,7 @@ internal static class BodyRead
     }
 
     /// <summary>
-    /// Fills an existing buffer from one validated physical extent without
-    /// allocating the extent. Used by bounded streaming comparisons.
+    /// Reads into the caller's buffer for bounded streaming comparisons.
     /// </summary>
     public static void ReadExactlyAt(
         Stream stream,
@@ -65,8 +59,7 @@ internal static class BodyRead
                 $"{source}: stream is not seekable; cannot read {count} bytes at {offset}.");
         }
 
-        // Validate the physical extent before allocating. Subtraction avoids the
-        // offset + count overflow that a hostile header can otherwise trigger.
+        // Subtract to avoid overflow in offset + count.
         long length = stream.Length;
         if (offset > length || count > length - offset)
         {

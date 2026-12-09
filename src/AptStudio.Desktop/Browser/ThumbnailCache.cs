@@ -7,8 +7,6 @@ using AptStudio.Core.Textures;
 
 namespace AptStudio.Desktop.Browser;
 
-internal sealed record ThumbnailReadyEventArgs(string ArchivePath, long Offset);
-
 internal sealed class ThumbnailCache : IDisposable
 {
     private const int ThumbnailSize = 32;
@@ -42,14 +40,12 @@ internal sealed class ThumbnailCache : IDisposable
             texture => Produce(decode, texture),
             () => CreatePlaceholder(create),
             "Texture");
-        _worker.BatchPublished += (texture, _) => ThumbnailReady?.Invoke(
-            this,
-            new ThumbnailReadyEventArgs(texture.ArchivePath, texture.Row.BodyOffset));
+        _worker.BatchPublished += (_, _) => ThumbnailReady?.Invoke(this, EventArgs.Empty);
         _worker.Faulted += (_, fault) => Faulted?.Invoke(this, fault);
         _worker.Recovered += (_, _) => Recovered?.Invoke(this, EventArgs.Empty);
     }
 
-    public event EventHandler<ThumbnailReadyEventArgs>? ThumbnailReady;
+    public event EventHandler? ThumbnailReady;
 
     /// <summary>
     /// Raised on the owner thread after an unexpected worker fault. The message is safe for status
@@ -88,10 +84,8 @@ internal sealed class ThumbnailCache : IDisposable
     internal IReadOnlyList<TextureEntry> VisibleSourcesForTest => _worker.VisibleSourcesForTest;
 
     /// <summary>
-    /// Internal test-only signal raised after the producer disposes an image it rejected, for
-    /// example one from an older generation. Production never subscribes and this is not part of
-    /// the public cache contract. Tests use it instead of probing GDI handle validity, which cannot
-    /// distinguish disposal from a bitmap that is merely in use.
+    /// Observes disposal directly; a GDI validity probe cannot distinguish a
+    /// disposed bitmap from one that is busy.
     /// </summary>
     internal Action<Bitmap>? ProducerImageDisposedForTest
     {

@@ -38,8 +38,6 @@ internal sealed class SkinMeshResolver
 
     public MeshGeometry? Resolve(ulong meshHash) => Read(meshHash).Geometry;
 
-    public MeshSurface? ResolveSurface(ulong meshHash) => Read(meshHash).Surface;
-
     public MeshSkinShape? ResolveShape(ulong meshHash) => Read(meshHash).Surface?.SkinShape;
 
     public int? VertexCount(ulong meshHash) => Resolve(meshHash)?.Positions.Length;

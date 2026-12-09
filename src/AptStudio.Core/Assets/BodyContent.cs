@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Buffers;
-using System.Security.Cryptography;
 using AptStudio.Core.Containers;
 
 namespace AptStudio.Core.Assets;
@@ -224,47 +223,6 @@ public static class BodyContent
         {
             ArrayPool<byte>.Shared.Return(leftBuffer);
             ArrayPool<byte>.Shared.Return(rightBuffer);
-        }
-    }
-
-    /// <summary>
-    /// SHA-256 of one stored body extent, used to reject unequal candidates
-    /// before the exact comparison. A digest match is never accepted as proof
-    /// by itself.
-    /// </summary>
-    public static string ComputeDigest(
-        string path,
-        long offset,
-        long length,
-        CancellationToken cancellationToken = default)
-    {
-        if (length < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(length));
-        }
-
-        string fullPath = Path.GetFullPath(path);
-        using FileStream stream = OpenRead(fullPath);
-        RequireExtent(stream, offset, length, fullPath);
-        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
-        try
-        {
-            long position = 0;
-            while (position < length)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                int take = (int)Math.Min(BufferSize, length - position);
-                ReadExactly(stream, offset + position, buffer.AsSpan(0, take));
-                hash.AppendData(buffer, 0, take);
-                position += take;
-            }
-
-            return Convert.ToHexString(hash.GetHashAndReset());
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 

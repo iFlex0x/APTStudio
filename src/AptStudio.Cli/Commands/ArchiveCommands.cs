@@ -99,7 +99,7 @@ internal static class ArchiveCommands
     internal static int List(CliContext context, string gameRoot, bool rebuildCache)
     {
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.ExpectedIo(1, () =>
+        return CliErrors.ExpectedIo(() =>
         {
             Stopwatch watch = Stopwatch.StartNew();
             TextureCatalog catalog = TextureCatalog.Load(profile, rebuildCache);

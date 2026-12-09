@@ -22,10 +22,10 @@ internal enum CliCommand
     SkeletonBindings,
     Pose,
     AudioConvert,
-    Export
+    Export,
+    ExportModel
 }
 
-// The parser checks arity and flags. Handlers validate values in command-specific order.
 internal sealed record CommandInvocation(
     CliCommand Command,
     string GameRoot,
@@ -34,4 +34,6 @@ internal sealed record CommandInvocation(
     string? Third = null,
     string? Fourth = null,
     bool Rebuild = false,
-    bool Overwrite = false);
+    bool Overwrite = false,
+    bool IncludeAuxiliary = false,
+    bool ExportTextures = false);

@@ -19,8 +19,6 @@ public sealed record SkinPart(
     bool PacketsParsed,
     int DataOffset)
 {
-    internal int PacketOffset { get; init; }
-
     internal ImmutableArray<ulong> PacketSignatures { get; init; } = [];
 
     internal ImmutableArray<int> SplitWeightCounts { get; init; } = [];
@@ -68,8 +66,6 @@ public sealed class SkinData
     public ImmutableArray<SkinPart> Parts { get; }
 
     public ImmutableArray<SkinBone> Bones { get; }
-
-    public int SkinnedParts => Parts.Count(part => part.VertexCount > 0);
 
     public static SkinData Parse(
         SkinHead head,
@@ -167,7 +163,7 @@ public sealed class SkinData
             }
 
             bool packets = TryReadPackets(
-                body, block, cursor, out int packetCount, out ulong material, out int packetOffset,
+                body, block, cursor, out int packetCount, out ulong material,
                 out ulong[] signatures,
                 splitCounts.IsEmpty ? null : shape!.DrawIndexSets,
                 splitCounts.IsEmpty ? 1 : splitCounts.Length,
@@ -175,7 +171,6 @@ public sealed class SkinData
             parts[p] = new SkinPart(
                 p, link, count, stride, stream, material, packetCount, packets, dataOffset)
             {
-                PacketOffset = packets ? packetOffset : 0,
                 PacketSignatures = packets
                     ? ImmutableCollectionsMarshal.AsImmutableArray(signatures)
                     : [],
@@ -306,33 +301,7 @@ public sealed class SkinData
     public IReadOnlyList<ulong> ReadMaterialSignatures(SkinPart part)
     {
         ArgumentNullException.ThrowIfNull(part);
-        if (!part.PacketSignatures.IsEmpty)
-        {
-            return part.PacketSignatures;
-        }
-
-        if (!part.PacketsParsed
-            || part.PacketOffset <= 0
-            || part.PacketCount is <= 0 or > MaxPackets)
-        {
-            return Array.Empty<ulong>();
-        }
-
-        long end = part.PacketOffset + part.PacketCount * 16L;
-        if (end > _body.Length)
-        {
-            return Array.Empty<ulong>();
-        }
-
-        // PacketOffset is the parser-validated start of the simple packet span
-        ulong[] signatures = new ulong[part.PacketCount];
-        for (int index = 0; index < signatures.Length; index++)
-        {
-            signatures[index] = BinaryPrimitives.ReadUInt64LittleEndian(
-                _body.AsSpan(part.PacketOffset + index * 16));
-        }
-
-        return signatures;
+        return part.PacketSignatures;
     }
 
     private static int FindVertexBlock(
@@ -377,7 +346,7 @@ public sealed class SkinData
             }
 
             if (expected is null
-                && !TryReadPackets(body, head, from, out _, out _, out _, out _, null, 1, 0))
+                && !TryReadPackets(body, head, from, out _, out _, out _, null, 1, 0))
             {
                 continue;
             }
@@ -393,13 +362,12 @@ public sealed class SkinData
     }
 
     private static bool TryReadPackets(
-        byte[] body, int block, int from, out int packets, out ulong material, out int packetOffset,
+        byte[] body, int block, int from, out int packets, out ulong material,
         out ulong[] signatures, IReadOnlyList<int>? splitDrawSets = null, int weightBlockCount = 1,
         int drawCount = 0)
     {
         packets = 0;
         material = 0;
-        packetOffset = 0;
         signatures = [];
         if (BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(block - 4)) != weightBlockCount)
         {
@@ -455,7 +423,6 @@ public sealed class SkinData
                 }
 
                 material = signatures[0];
-                packetOffset = start + 4;
                 return true;
             }
         }
@@ -465,16 +432,15 @@ public sealed class SkinData
         return drawCount >= 2
             && TryReadMorphPackets(
                 body, block, from, drawCount, splitDrawSets, out packets, out material,
-                out packetOffset, out signatures);
+                out signatures);
     }
 
     private static bool TryReadMorphPackets(
         byte[] body, int block, int from, int drawCount, IReadOnlyList<int>? splitDrawSets,
-        out int packets, out ulong material, out int packetOffset, out ulong[] signatures)
+        out int packets, out ulong material, out ulong[] signatures)
     {
         packets = 0;
         material = 0;
-        packetOffset = 0;
         signatures = [];
         long end = block - 4L;
         long latest = end - 4 - drawCount * 16L;
@@ -501,7 +467,6 @@ public sealed class SkinData
             packets = drawCount;
             signatures = found;
             material = found[0];
-            packetOffset = start + 4;
             return true;
         }
 

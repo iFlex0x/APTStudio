@@ -33,8 +33,8 @@ public static class TextureDecoder
         head.Kind == BitmapKind.Flat
         && head.Surfaces == 1
         && head.MipCount is >= 1 and <= MaxMipCount
-        && head.Width <= MaxDimension
-        && head.Height <= MaxDimension
+        && head.Width is > 0 and <= MaxDimension
+        && head.Height is > 0 and <= MaxDimension
         && (IsDecodedCodec(head.Format.Codec)
             || IsNeutralBitmapCandidate(head));
 
@@ -148,14 +148,23 @@ public static class TextureDecoder
         return new DecodedTexture(decoded.Mip, decoded.Width, decoded.Height, rgba);
     }
 
-    public static DecodedTexturePixels DecodeMip0Pixels(Stream stream, TextureEntry texture) =>
+    internal static DecodedTexturePixels DecodeMip0Pixels(Stream stream, TextureEntry texture) =>
         DecodeMipPixels(stream, texture, 0);
 
+    internal static DecodedTexturePixels DecodeMip0Pixels(
+        Stream stream, TextureEntry texture, CancellationToken cancellationToken) =>
+        DecodeMipPixels(stream, texture, 0, cancellationToken);
+
     public static DecodedTexturePixels DecodeMipPixels(
-        Stream stream, TextureEntry texture, int mip)
+        Stream stream, TextureEntry texture, int mip) =>
+        DecodeMipPixels(stream, texture, mip, default);
+
+    private static DecodedTexturePixels DecodeMipPixels(
+        Stream stream, TextureEntry texture, int mip, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(texture);
+        cancellationToken.ThrowIfCancellationRequested();
         BitmapHead head = texture.Head;
         if (head.Kind == BitmapKind.Volume)
         {
@@ -179,6 +188,12 @@ public static class TextureDecoder
         {
             throw new InvalidDataException(
                 $"{Source(texture)}: mip count {head.MipCount} is outside 1 to {MaxMipCount}.");
+        }
+
+        if (head.Width < 1 || head.Height < 1)
+        {
+            throw new InvalidDataException(
+                $"{Source(texture)}: {head.Width}x{head.Height} has a non-positive dimension.");
         }
 
         CompressionFormat? format = head.Format.Codec switch
@@ -245,11 +260,11 @@ public static class TextureDecoder
         if (head.Storage == BitmapStorage.Raw)
         {
             data = BodyRead.ReadExactlyAt(
-                stream, texture.PayloadOffset + mipOffset, mipBytes, Source(texture));
+                stream, texture.PayloadOffset + mipOffset, mipBytes, Source(texture), cancellationToken);
         }
         else
         {
-            byte[] body = ReadChain(stream, texture);
+            byte[] body = ReadChain(stream, texture, cancellationToken);
             // Mip 0 already occupies the whole decoded chain. Pass it to the
             // decoder directly instead of duplicating the largest slice.
             data = mipOffset == 0 && body.Length == mipBytes
@@ -273,9 +288,11 @@ public static class TextureDecoder
             // nonuniform 0x06 image is a linear layout whose channel order is
             // not established, so it must stay unsupported rather than being
             // painted with a guessed channel order.
-            foreach (byte value in data)
+            const int chunkSize = 1024 * 1024;
+            for (int offset = 0; offset < data.Length; offset += chunkSize)
             {
-                if (value != 0xFF)
+                cancellationToken.ThrowIfCancellationRequested();
+                if (data.AsSpan(offset, Math.Min(chunkSize, data.Length - offset)).ContainsAnyExcept(byte.MaxValue))
                 {
                     throw new NotSupportedException(
                         $"{Source(texture)}: format 0x06 payload is not the verified all-FF neutral pattern.");
@@ -292,8 +309,11 @@ public static class TextureDecoder
         // selector still exposes the individual components. BC5 remains a
         // two-channel R/G image because its signedness and normal encoding are
         // not established.
-        ColorRgba32[] pixels = new BcDecoder().DecodeRaw(
-            data, mipWidth, mipHeight, format.Value);
+        BcDecoder decoder = new();
+        ColorRgba32[] pixels = cancellationToken.CanBeCanceled
+            ? decoder.DecodeRawAsync(data.AsMemory(), format.Value, mipWidth, mipHeight, cancellationToken)
+                .GetAwaiter().GetResult()
+            : decoder.DecodeRaw(data, mipWidth, mipHeight, format.Value);
         if (head.Format.Codec == TextureCodec.Bc4)
         {
             for (int index = 0; index < pixels.Length; index++)
@@ -394,23 +414,21 @@ public static class TextureDecoder
                 $"mip {mip} needs {count * 2} bytes for {width}x{height} R16, has {data.Length}.");
         }
 
-        ColorRgba32[] pixels = new ColorRgba32[count];
+        ushort[] samples = new ushort[count];
         for (int index = 0; index < count; index++)
         {
-            ushort value = BinaryPrimitives.ReadUInt16LittleEndian(
+            samples[index] = BinaryPrimitives.ReadUInt16LittleEndian(
                 data.AsSpan(index * 2, 2));
-            byte luminance = (byte)(((long)value * 255 + 32767) / 65535);
-            pixels[index] = new ColorRgba32(luminance, luminance, luminance, 255);
         }
 
-        return new DecodedTexturePixels(mip, width, height, pixels);
+        return DecodedTexturePixels.FromGray16(mip, width, height, samples);
     }
 
-    private static byte[] ReadChain(Stream stream, TextureEntry texture)
+    private static byte[] ReadChain(Stream stream, TextureEntry texture, CancellationToken cancellationToken)
     {
         BitmapHead head = texture.Head;
         byte[] frame = BodyRead.ReadExactlyAt(
-            stream, texture.PayloadOffset, 8, Source(texture));
+            stream, texture.PayloadOffset, 8, Source(texture), cancellationToken);
         uint decompressed = BinaryPrimitives.ReadUInt32LittleEndian(frame);
         uint compressed = BinaryPrimitives.ReadUInt32LittleEndian(frame.AsSpan(4));
         if (decompressed != head.BodySize)
@@ -432,7 +450,7 @@ public static class TextureDecoder
         }
 
         byte[] body = BodyRead.ReadLz4Frame(
-            stream, texture.PayloadOffset, decompressed, compressed, Source(texture));
+            stream, texture.PayloadOffset, decompressed, compressed, Source(texture), cancellationToken);
         if (body.Length < head.StoredSize)
         {
             throw new InvalidDataException(

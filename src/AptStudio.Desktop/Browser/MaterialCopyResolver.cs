@@ -49,9 +49,6 @@ internal sealed record MaterialSlotResolution(
             ? Candidates[SelectedIndex]
             : null;
 
-    public bool CanOpenTexture => Selected is not null;
-
-    public bool IsAmbiguous => Candidates.Count > 1 && SelectedIndex < 0;
 }
 
 internal static class MaterialCopyResolver

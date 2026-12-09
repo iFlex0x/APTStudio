@@ -6,12 +6,9 @@ using AptStudio.Core.Assets;
 namespace AptStudio.Desktop.Browser;
 
 /// <summary>
-/// Weak source-revision policy for model reads that do not pass through a Core
-/// occurrence resolver. Texture decoding already applies the same before/after
-/// policy in <c>TextureSource</c>; model thumbnails had no equivalent gate.
-/// A missing or unusable captured revision stays best-effort, matching the
-/// documented <c>SourceRevision</c> contract; a usable revision that no longer
-/// matches the body is rejected.
+/// Weak source-revision policy for model reads outside a Core occurrence
+/// resolver. A missing or unusable revision is best-effort; a usable revision
+/// that no longer matches the body is rejected.
 /// </summary>
 internal static class ModelSource
 {

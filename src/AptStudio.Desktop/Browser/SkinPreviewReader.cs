@@ -61,9 +61,6 @@ internal static class SkinPreviewReader
                                 part.Index,
                                 part.MeshHash,
                                 part.VertexCount,
-                                part.Stride,
-                                part.PacketCount,
-                                part.PacketsParsed,
                                 part.MaterialHash),
                             resolver.ResolvePart(part.MeshHash),
                             skin.ReadMaterialSignatures(part).ToImmutableArray()));
@@ -112,7 +109,7 @@ internal static class SkinPreviewReader
 
     private static void RequireCurrent(AssetEntry entry)
     {
-        if (entry.Revision is { } revision && !revision.Matches(entry.BodyArchivePath))
+        if (!ModelSource.IsCurrent(entry))
         {
             throw new InvalidDataException(
                 $"Skin 0x{entry.NameHash:X16} changed since cataloging.");

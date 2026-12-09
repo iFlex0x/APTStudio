@@ -79,20 +79,6 @@ public sealed record SkeletonCatalog
 
     public int UniqueNameCount => _entries.Select(entry => entry.NameHash).Distinct().Count();
 
-    public void Deconstruct(
-        out IReadOnlyList<SkeletonEntry> Entries,
-        out IReadOnlyList<SkeletonArchive> Archives,
-        out IReadOnlyList<CatalogFailure> Failures,
-        out int Scanned,
-        out int Cached)
-    {
-        Entries = this.Entries;
-        Archives = this.Archives;
-        Failures = this.Failures;
-        Scanned = this.Scanned;
-        Cached = this.Cached;
-    }
-
     internal static SkeletonCatalog FromOwned(
         IReadOnlyList<SkeletonEntry> entries,
         IReadOnlyList<SkeletonArchive> archives,

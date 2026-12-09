@@ -30,6 +30,7 @@ internal static class CatalogCacheFile
     private const int ChecksumSize = 32;
     private const int MaxCacheBytes = 64 * 1024 * 1024;
     private const int VersionHeaderSize = 10;
+    private const int VersionFieldsSize = 8;
     private const int ArchiveHeaderSize = 20;
 
     public static string DefaultRoot
@@ -102,7 +103,7 @@ internal static class CatalogCacheFile
                 return false;
             }
 
-            at += VersionHeaderSize - 2;
+            at += VersionFieldsSize;
             int pathLength = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(at));
             at += 2;
             if (pathLength > MaxPathBytes || pathLength > bytes.Length - at)

@@ -252,7 +252,8 @@ internal sealed class AssetTable : UserControl
         }
 
         _table.MultiSelect = _display != AssetDisplay.Gallery
-            && filter is AssetTypes.Texture or AssetTypes.Audio;
+            && (filter is AssetTypes.Texture or AssetTypes.Audio
+                || (filter & (AssetTypes.Mesh | AssetTypes.Skin)) != 0);
 
         _binding = true;
         _rows = rows;
@@ -328,8 +329,6 @@ internal sealed class AssetTable : UserControl
         }
 
         _appearance.Apply(this);
-        _table.MultiSelect = display != AssetDisplay.Gallery
-            && _filter is AssetTypes.Texture or AssetTypes.Audio;
         _binding = true;
         ResetImages();
         if (clearInline && _table.IsHandleCreated)
@@ -368,18 +367,6 @@ internal sealed class AssetTable : UserControl
         _top = _end = -1;
         ResetImages();
         ScheduleInline();
-    }
-
-    internal void FocusRows()
-    {
-        if (_display == AssetDisplay.Gallery)
-        {
-            _gallery.Focus();
-        }
-        else
-        {
-            _table.Focus();
-        }
     }
 
     private void ConfigureColumns()
@@ -460,11 +447,8 @@ internal sealed class AssetTable : UserControl
         }
     }
 
-    private void ApplySort()
-    {
-        _rows = SortRows(_rows);
+    private void ApplySort() =>
         SetRows(_rows, Selected, _empty.Text, _filter);
-    }
 
     private void ApplySortCore() => _rows = SortRows(_rows);
 
@@ -495,6 +479,7 @@ internal sealed class AssetTable : UserControl
             return;
         }
 
+        SelectionSetChanged?.Invoke();
         if (_table.SelectedIndices.Count == 0)
         {
             Select(null);
@@ -509,8 +494,6 @@ internal sealed class AssetTable : UserControl
                 Select(_rows[index]);
             }
         }
-
-        SelectionSetChanged?.Invoke();
     }
 
     private void ScheduleInline()
@@ -1010,10 +993,6 @@ internal sealed class AssetTable : UserControl
             ? string.Empty
             : "Thumbnail: " + string.Join(" ", diagnostics.Take(4));
 
-    /// <summary>
-    /// Export is defined for one kind of occurrence at a time. Unsupported, mixed and
-    /// empty selections stay disabled instead of invoking a silent no-op command.
-    /// </summary>
     internal static bool CanExport(IReadOnlyList<ResearchAsset> rows)
     {
         if (rows.Count == 0)
@@ -1022,6 +1001,11 @@ internal sealed class AssetTable : UserControl
         }
 
         AssetTypes type = rows[0].Type;
+        if (type is AssetTypes.Mesh or AssetTypes.Skin)
+        {
+            return rows.All(row => row.Type is AssetTypes.Mesh or AssetTypes.Skin);
+        }
+
         if (type is not (AssetTypes.Texture or AssetTypes.Audio)
             || rows.Any(row => row.Type != type))
         {
@@ -1040,9 +1024,7 @@ internal sealed class AssetTable : UserControl
             return;
         }
 
-        // Presentation copies are bounded to a multiple of the visible window. The
-        // thumbnail producer has its own cache bound; without this trim the list's
-        // ImageList retained every tile a long scroll had ever shown.
+        // ImageList owns presentation copies outside the producer's cache budget.
         int visible = Math.Max(1, _end - _top);
         int limit = Math.Max(96, visible * 4);
         if (RetainedThumbnailCount > limit)

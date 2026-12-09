@@ -20,7 +20,6 @@ internal sealed class ExplorerResultAuthority
     private int _request;
     private int _published = -1;
 
-    internal int View => _view;
     internal int Request => _request;
     internal bool HasCurrentPublishedResults =>
         _published >= 0 && _published == _request;

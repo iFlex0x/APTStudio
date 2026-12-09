@@ -55,20 +55,6 @@ public sealed record CatalogArchive
 
     public int TextureCount => _textures.Count;
 
-    public void Deconstruct(
-        out string Path,
-        out bool IsExternal,
-        out IReadOnlyList<TextureEntry> Textures,
-        out bool FromCache,
-        out int ExternalBitmapReferences)
-    {
-        Path = this.Path;
-        IsExternal = this.IsExternal;
-        Textures = this.Textures;
-        FromCache = this.FromCache;
-        ExternalBitmapReferences = this.ExternalBitmapReferences;
-    }
-
     internal static CatalogArchive FromOwned(
         string path,
         bool isExternal,
@@ -169,18 +155,6 @@ public sealed record TextureCatalog
     public int FileCount { get; init; }
 
     public int PreviewableCount => _textures.Count(TextureDecoder.CanDecodeMip0);
-
-    public void Deconstruct(
-        out IReadOnlyList<CatalogArchive> Archives,
-        out IReadOnlyList<TextureEntry> Textures,
-        out IReadOnlyList<CatalogFailure> Failures,
-        out int FileCount)
-    {
-        Archives = this.Archives;
-        Textures = this.Textures;
-        Failures = this.Failures;
-        FileCount = this.FileCount;
-    }
 
     internal static TextureCatalog FromOwned(
         IReadOnlyList<CatalogArchive> archives,

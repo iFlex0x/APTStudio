@@ -4,12 +4,8 @@
 namespace AptStudio.Core.Textures;
 
 /// <summary>
-/// Process-wide admission limit for texture decode/render operations. The limit is deliberately
-/// small and holds the permit for the whole transient operation, not only the decoder call, so a
-/// released permit cannot overlap a later image-sized allocation that is still being materialized.
-/// Producers are already bounded: one inspector decode, one thumbnail worker, one model-texture
-/// build, one single export and a sequential batch. The limiter therefore bounds cross-producer
-/// overlap without owning result lifetimes or pooling buffers.
+/// Bounds overlapping image allocations across texture workers. Hold the permit
+/// through rendering or encoding, where image-sized allocations can still occur.
 /// </summary>
 public sealed class TextureWorkLimiter : IDisposable
 {
@@ -41,9 +37,7 @@ public sealed class TextureWorkLimiter : IDisposable
     public int WaitingCount => Volatile.Read(ref _waiting);
 
     /// <summary>
-    /// Acquires one permit. Cancellation while queued throws without consuming or leaking a permit.
-    /// Callers must not nest acquisitions and must hold the lease until every transient allocation
-    /// for the operation has been materialized.
+    /// Acquisitions must not be nested. A canceled wait does not consume a permit.
     /// </summary>
     public Lease Acquire(CancellationToken cancellationToken = default)
     {
@@ -62,8 +56,7 @@ public sealed class TextureWorkLimiter : IDisposable
     }
 
     /// <summary>
-    /// Disposes a test-owned limiter. The process singleton cannot be disposed through this
-    /// method; callers must release every lease first on an owned instance.
+    /// Release all leases before disposing an owned limiter. The singleton lives for the process.
     /// </summary>
     public void Dispose()
     {

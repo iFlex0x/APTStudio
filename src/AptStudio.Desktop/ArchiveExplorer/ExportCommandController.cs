@@ -6,7 +6,7 @@ using AptStudio.Desktop.Browser;
 namespace AptStudio.Desktop.ArchiveExplorer;
 
 /// <summary>
-/// Owns the shared single/batch command state for the texture and audio export controllers.
+/// Owns the shared single/batch command state for the export controllers.
 /// Each controller keeps its own dialog and export pipeline; this type only prevents two
 /// commands from running at once and gives the active batch one lifetime-linked cancellation
 /// source that the controller disposes after its worker ends.

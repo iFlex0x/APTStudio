@@ -80,13 +80,6 @@ public enum AnimationClipReadKind
     UnrecognizedEncoding,
     MalformedData,
     NoReadableRotationBlock,
-
-    /// <summary>
-    /// Legacy classification retained for source compatibility. The reader now
-    /// reconstructs over-unit components with the engine's sqrt(abs(...)) rule
-    /// instead of rejecting them, so this kind is no longer produced.
-    /// </summary>
-    RotationOutsideUnitSphere,
     DecodedBudgetExceeded,
 }
 
@@ -117,19 +110,13 @@ public static class AnimationClipReader
     private const int MaxValueBits = 24;
 
     /// <summary>
-    /// Animation-local policy limit for decoded quaternion payload. This is a
-    /// resource policy, not a measured accepted-corpus maximum: the largest
-    /// measured packed body decodes 366,491 rotations (about 5.6 MiB), and the
-    /// 32 MiB body cap alone still admits substantially more reachable output.
-    /// 16 MiB is half the 32 MiB body cap and about 2.9x the measured maximum.
-    /// The cap is policy, not a measured corpus maximum.
+    /// Decoded quaternion allocation limit. The largest sample has 366,491 rotations
+    /// (about 5.6 MiB); the packed-body cap alone allows much larger decoded clips.
     /// </summary>
     public const long MaxDecodedRotationBytes = 16L * 1024 * 1024;
 
-    /// <summary>Decoded size of one <see cref="Quaternion"/>: four floats.</summary>
     public const int QuaternionBytes = 4 * sizeof(float);
 
-    /// <summary>Decoded rotation count implied by the byte policy limit.</summary>
     public const long MaxDecodedRotations = MaxDecodedRotationBytes / QuaternionBytes;
 
     /// <summary>
@@ -140,11 +127,8 @@ public static class AnimationClipReader
         TryRead(data, body, CancellationToken.None);
 
     /// <summary>
-    /// Same contract as <see cref="TryRead(AnimationData, byte[])"/>; observes
-    /// <paramref name="cancellationToken"/> cooperatively by checking before
-    /// allocation, once per bone and every 4,096 frames within a track.
-    /// Cancellation is never classified as a format failure. Body extraction and
-    /// metadata discovery happen before this method and remain non-cooperative.
+    /// Cancellation propagates separately from format failures. Checks run before
+    /// allocation, per bone and every 4,096 frames; they do not cover prior body discovery.
     /// </summary>
     public static AnimationClipReadResult TryRead(
         AnimationData data, byte[] body, CancellationToken cancellationToken)
@@ -174,16 +158,11 @@ public static class AnimationClipReader
     }
 
     /// <summary>
-    /// Throws <see cref="InvalidDataException"/> with the classified message for
-    /// every non-decoded result, preserving the original throwing contract.
+    /// Throws <see cref="InvalidDataException"/> for a non-decoded result.
     /// </summary>
     public static AnimationClip Read(AnimationData data, byte[] body) =>
         Read(data, body, CancellationToken.None);
 
-    /// <summary>
-    /// Same contract as <see cref="Read(AnimationData, byte[])"/>; observes
-    /// <paramref name="cancellationToken"/> cooperatively.
-    /// </summary>
     public static AnimationClip Read(
         AnimationData data, byte[] body, CancellationToken cancellationToken)
     {
@@ -873,7 +852,6 @@ public sealed class AnimationClipBinding
 
     public int FrameCount => _clip.FrameCount;
 
-    /// <summary>Declared footer key count.</summary>
     public int KeyCount => (int)Math.Min(_clip.KeyCount, (uint)int.MaxValue);
 
     /// <summary>Declared keys at the end that the value stream does not carry; held nominally.</summary>
@@ -984,22 +962,6 @@ public sealed class AnimationClipBinding
                 $"animation clip bone 0x{boneHash:X16} rotation {key} length squared "
                 + $"{lengthSquared} is outside 1 +/- {RotationLengthSquaredTolerance}.");
         }
-    }
-
-    /// <summary>
-    /// Samples a full explicit pose, using identity for bones without a track.
-    /// Use <see cref="SampleTracks"/> when track presence matters.
-    /// </summary>
-    public Quaternion[] Sample(int frame)
-    {
-        Quaternion?[] tracks = SampleTracks(frame);
-        Quaternion[] rotations = new Quaternion[tracks.Length];
-        for (int index = 0; index < rotations.Length; index++)
-        {
-            rotations[index] = tracks[index] ?? Quaternion.Identity;
-        }
-
-        return rotations;
     }
 
     /// <summary>

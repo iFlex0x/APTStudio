@@ -44,6 +44,12 @@ internal sealed record ModelSurfaceTextures(
 {
     public IReadOnlyList<string> Diagnostics { get; init; } = Array.Empty<string>();
 
+    public IReadOnlyList<int> HiddenDraws { get; init; } = Array.Empty<int>();
+
+    public IReadOnlyList<int> NeutralDraws { get; init; } = Array.Empty<int>();
+
+    public IReadOnlyList<int> AuxiliaryDraws { get; init; } = Array.Empty<int>();
+
     public ModelDependencyResolution? Evidence { get; init; }
 }
 
@@ -61,7 +67,7 @@ internal sealed class ModelTextures
 
     // A measured 74-part skin uses about 25 distinct 512 mips. The 32 MiB cap
     // covers that scale; each retained image uses at most 1 MiB after downscaling.
-    private const long ResidentLimit = 32L * 1024 * 1024;
+    internal const long ResidentLimit = 32L * 1024 * 1024;
 
     // Largest source mip decoded when no stored mip is at or below 512. The
     // RGBA allocation stays at or below 16 MiB; the retained preview is then
@@ -75,6 +81,7 @@ internal sealed class ModelTextures
     private static long _nextCatalogToken;
     private readonly ModelDependencyResolver _dependencies;
     private readonly long _catalogToken;
+    private readonly long _residentLimit;
     private readonly object _gate = new();
     private string? _cachedKey;
     private ModelTextureSet? _cachedSet;
@@ -83,15 +90,24 @@ internal sealed class ModelTextures
         AssetCatalog assets,
         MaterialCatalog materials,
         BitmapBodyResolver? bitmapBodies = null)
+        : this(assets, materials, ResidentLimit, bitmapBodies)
+    {
+    }
+
+    internal ModelTextures(
+        AssetCatalog assets,
+        MaterialCatalog materials,
+        long residentLimit,
+        BitmapBodyResolver? bitmapBodies = null)
     {
         ArgumentNullException.ThrowIfNull(assets);
         ArgumentNullException.ThrowIfNull(materials);
+        ArgumentOutOfRangeException.ThrowIfNegative(residentLimit);
         _catalogToken = Interlocked.Increment(ref _nextCatalogToken);
+        _residentLimit = residentLimit;
         _dependencies = new ModelDependencyResolver(
             materials.Entries, assets.Entries, bitmapBodies);
     }
-
-    internal long CatalogToken => _catalogToken;
 
     internal static int ChooseMipForTest(BitmapHead head) => ChooseMip(head);
 
@@ -139,17 +155,6 @@ internal sealed class ModelTextures
         }
 
         return result;
-    }
-
-    // A game reload constructs a new resolver, or calls Clear on this one.
-    // The catalog token keeps cached images from crossing that boundary.
-    public void Clear()
-    {
-        lock (_gate)
-        {
-            _cachedKey = null;
-            _cachedSet = null;
-        }
     }
 
     // Cached pixels may only be served when every bitmap that contributed to
@@ -424,6 +429,9 @@ internal sealed class ModelTextures
             int drawCount = context.Surface.Draws.Count;
             ulong?[] materials = new ulong?[drawCount];
             DecodedTexture?[] textures = new DecodedTexture?[drawCount];
+            List<int> hiddenDraws = new();
+            List<int> neutralDraws = new();
+            List<int> auxiliaryDraws = new();
             ModelDependencyRequest? request = CreateRequest(context);
             if (request is null)
             {
@@ -461,6 +469,15 @@ internal sealed class ModelTextures
                     diagnostics.Add(diagnostic);
                 }
 
+                if (draw.IsTransparentPreview)
+                {
+                    hiddenDraws.Add(draw.DrawIndex);
+                    diagnostics.Add(
+                        $"draw {draw.DrawIndex} material 0x{draw.MaterialName:X16} "
+                        + "is a transparent overlay; omitted from the opaque preview.");
+                    continue;
+                }
+
                 PaintedTexture? painted = draw.Texture.Kind switch
                 {
                     ModelTextureKind.Resolved => Paint(
@@ -474,16 +491,48 @@ internal sealed class ModelTextures
                     continue;
                 }
 
-                textures[draw.DrawIndex] = Reserve(
+                bool neutral = IsNeutralWhite(painted);
+                if (neutral
+                    && context.Skin is not null
+                    && context.Surface.HasAuxiliaryControlPattern)
+                {
+                    hiddenDraws.Add(draw.DrawIndex);
+                    auxiliaryDraws.Add(draw.DrawIndex);
+                    diagnostics.Add(
+                        $"draw {draw.DrawIndex} material 0x{draw.MaterialName:X16} "
+                        + "uses the neutral white bitmap and a control-mask vertex "
+                        + "attribute; auxiliary effect overlay omitted from the "
+                        + "visible-model preview. Include auxiliary overlays for complete geometry.");
+                    continue;
+                }
+
+                DecodedTexture? resident = Reserve(
                     BitmapBodyKey(painted.Source),
                     painted.Image,
                     draw.Texture.Hash ?? painted.Source.NameHash,
                     diagnostics);
+                if (resident is null)
+                {
+                    continue;
+                }
+
+                textures[draw.DrawIndex] = resident;
+                if (neutral)
+                {
+                    neutralDraws.Add(draw.DrawIndex);
+                    diagnostics.Add(
+                        $"draw {draw.DrawIndex} material 0x{draw.MaterialName:X16} "
+                        + "uses the verified neutral white bitmap; no established "
+                        + "tint is applied.");
+                }
             }
 
             return new ModelSurfaceTextures(materials, textures)
             {
                 Diagnostics = diagnostics.ToArray(),
+                HiddenDraws = hiddenDraws.ToArray(),
+                NeutralDraws = neutralDraws.ToArray(),
+                AuxiliaryDraws = auxiliaryDraws.ToArray(),
                 Evidence = evidence,
             };
         }
@@ -668,10 +717,10 @@ internal sealed class ModelTextures
             }
 
             long bytes = image.Rgba.LongLength;
-            if (_residentBytes + bytes > ResidentLimit)
+            if (_residentBytes + bytes > _owner._residentLimit)
             {
                 diagnostics.Add(
-                    $"texture 0x{hash:X16} exceeds the {ResidentLimit / (1024 * 1024)} MiB "
+                    $"texture 0x{hash:X16} exceeds the {_owner._residentLimit / (1024 * 1024)} MiB "
                     + "residency budget.");
                 return null;
             }
@@ -680,6 +729,25 @@ internal sealed class ModelTextures
             _residentBytes += bytes;
             _decodedTextures++;
             return image;
+        }
+
+        private static bool IsNeutralWhite(PaintedTexture painted) =>
+            painted.Source.Bitmap is { } head
+            && TextureDecoder.IsNeutralBitmapCandidate(head)
+            && IsOpaqueWhite(painted.Image.Rgba);
+
+        private static bool IsOpaqueWhite(byte[] rgba)
+        {
+            for (int at = 0; at < rgba.Length; at += 4)
+            {
+                if (rgba[at] != 255 || rgba[at + 1] != 255
+                    || rgba[at + 2] != 255 || rgba[at + 3] != 255)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private static string Describe(AssetEntry entry) =>

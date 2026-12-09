@@ -156,6 +156,7 @@ internal sealed class ResearchAssets : IDisposable
     private readonly Dictionary<string, TextureFacets> _textureFacets = new(StringComparer.Ordinal);
     private readonly object _textureFacetGate = new();
     private readonly LazyIndex<MaterialTextureIndex> _textureUses;
+    private readonly LazyIndex<MaterialCodeIndex> _materialCodes;
     private readonly LazyIndex<SkinLinkIndex> _skinLinks;
     private readonly LazyIndex<SkinSkeletonIndex> _skinSkeletons;
     private Task<AudioCatalog?>? _audioTask;
@@ -164,6 +165,8 @@ internal sealed class ResearchAssets : IDisposable
     private AudioCatalog? _audio;
     private SkeletonCatalog? _skeletons;
     private SkeletonBodyResolver? _skeletonBodies;
+    private bool _audioAttempted;
+    private bool _skeletonsAttempted;
     private bool _disposed;
 
     internal ResearchAssets(GameSession game)
@@ -171,6 +174,7 @@ internal sealed class ResearchAssets : IDisposable
         Game = game;
         _token = _lifetime.Token;
         _textureUses = new LazyIndex<MaterialTextureIndex>(_token);
+        _materialCodes = new LazyIndex<MaterialCodeIndex>(_token);
         _skinLinks = new LazyIndex<SkinLinkIndex>(_token);
         _skinSkeletons = new LazyIndex<SkinSkeletonIndex>(_token);
         _textures = new Lazy<Task<ModelTextures?>>(CreateModelTexturesAsync);
@@ -209,14 +213,19 @@ internal sealed class ResearchAssets : IDisposable
     internal string? AudioError { get; private set; }
     internal SkeletonCatalog? Skeletons => _skeletons;
     internal string? SkeletonError { get; private set; }
-    internal MaterialTextureIndex? TextureUses => _textureUses.Value;
     internal string? TextureUsesError => _textureUses.Error
         ?? TotalFailure(_textureUses.Value?.Failures, _textureUses.Value?.Materials ?? 0)
         ?? TotalFailure(Materials?.Failures, Materials?.Entries.Count ?? 0);
+    internal string? MaterialSearchError(bool includeModels) => TextureUsesError
+        ?? CatalogDiagnostic("material catalog", Materials?.Failures)
+        ?? CatalogDiagnostic("material texture index", _textureUses.Value?.Failures)
+        ?? (includeModels
+            ? _materialCodes.Error ?? SkinLinksError
+                ?? CatalogDiagnostic("material relationship index", _materialCodes.Value?.Failures)
+            : null);
     internal SkinLinkIndex? SkinLinks => _skinLinks.Value;
     internal string? SkinLinksError => _skinLinks.Error
         ?? TotalFailure(_skinLinks.Value?.Failures, _skinLinks.Value?.Entries.Count ?? 0);
-    internal SkinSkeletonIndex? SkinSkeletons => _skinSkeletons.Value;
     internal string? SkinSkeletonsError => _skinSkeletons.Error
         ?? TotalFailure(_skinSkeletons.Value?.Failures, _skinSkeletons.Value?.Entries.Count ?? 0);
 
@@ -344,6 +353,9 @@ internal sealed class ResearchAssets : IDisposable
         IProgress<CatalogProgress>? progress = null) =>
         _textureUses.EnsureAsync(() => LoadTextureUsesCoreAsync(progress));
 
+    internal Task<MaterialCodeIndex?> LoadMaterialCodesAsync() =>
+        _materialCodes.EnsureAsync(LoadMaterialCodesCoreAsync);
+
     internal Task<SkinLinkIndex?> LoadSkinLinksAsync(IProgress<CatalogProgress>? progress = null) =>
         _skinLinks.EnsureAsync(() => LoadSkinLinksCoreAsync(progress));
 
@@ -371,8 +383,8 @@ internal sealed class ResearchAssets : IDisposable
 
     internal bool IsPrepared(AssetTypes types) =>
         (!types.HasFlag(AssetTypes.Material) || Materials is not null)
-        && (!types.HasFlag(AssetTypes.Audio) || _audio is not null)
-        && (!types.HasFlag(AssetTypes.Skeleton) || _skeletons is not null);
+        && (!types.HasFlag(AssetTypes.Audio) || _audioAttempted)
+        && (!types.HasFlag(AssetTypes.Skeleton) || _skeletonsAttempted);
 
     private async Task<ModelTextures?> CreateModelTexturesAsync()
     {
@@ -404,6 +416,10 @@ internal sealed class ResearchAssets : IDisposable
             AudioError = error.Message;
             return null;
         }
+        finally
+        {
+            _audioAttempted = true;
+        }
     }
 
     private async Task<SkeletonCatalog?> LoadSkeletonsCoreAsync(IProgress<CatalogProgress>? progress)
@@ -430,6 +446,10 @@ internal sealed class ResearchAssets : IDisposable
             SkeletonError = error.Message;
             return null;
         }
+        finally
+        {
+            _skeletonsAttempted = true;
+        }
     }
 
     private async Task<MaterialTextureIndex?> LoadTextureUsesCoreAsync(
@@ -449,6 +469,20 @@ internal sealed class ResearchAssets : IDisposable
         MaterialTextureIndex index = await Task.Run(
             () => MaterialTextureIndex.Load(catalog, progress, _token),
             _token);
+        return _disposed ? null : index;
+    }
+
+    private async Task<MaterialCodeIndex?> LoadMaterialCodesCoreAsync()
+    {
+        MaterialTextureIndex? textures = await LoadTextureUsesAsync();
+        if (_disposed || textures is null || Materials is not { } materials)
+        {
+            return null;
+        }
+
+        SkinLinkIndex? skins = textures.Codes.Count == 0 ? null : await LoadSkinLinksAsync();
+        MaterialCodeIndex index = await Task.Run(
+            () => MaterialCodeIndex.Build(Game.Catalog, materials, textures, skins, _token), _token);
         return _disposed ? null : index;
     }
 
@@ -481,8 +515,17 @@ internal sealed class ResearchAssets : IDisposable
             return find(scope, query, types, filter);
         }
 
-        string term = query.Trim();
-        string hashTerm = term.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? term[2..] : term;
+        AssetSearchQuery search = AssetSearchQuery.Parse(query);
+        MaterialCodeSlots[] codeSlots = search.CanMatchMaterialCode && _textureUses.Value is { } references
+            && (types & (AssetTypes.Material | AssetTypes.Texture)) != 0
+            ? references.ByCode.Where(pair => MatchesCode(pair.Key)).Select(pair => pair.Value).ToArray() : [];
+        HashSet<MaterialEntry> materialMatches = codeSlots.SelectMany(match => match.Materials).ToHashSet();
+        HashSet<ulong> textureMatches = codeSlots.SelectMany(match => match.TextureHashes).ToHashSet();
+        HashSet<AssetEntry> modelMatches = search.CanMatchMaterialCode && _materialCodes.Value is { } index
+            && (types & (AssetTypes.Mesh | AssetTypes.Skin)) != 0
+            ? index.ByCode.Where(pair => MatchesCode(pair.Key)).SelectMany(pair => pair.Value).ToHashSet() : [];
+
+        bool MatchesCode(string code) => code.Contains(search.Text, StringComparison.OrdinalIgnoreCase);
         AssetCatalog data = Game.Catalog;
         MaterialCatalog? materials = Materials;
         IEnumerable<ResearchAsset> entries = data.Entries
@@ -508,12 +551,9 @@ internal sealed class ResearchAssets : IDisposable
         return entries.Where(asset => types.HasFlag(asset.Type) &&
                 filter.Matches(asset) &&
                 ArchiveScope.Contains(asset.Path, scope) &&
-                (term.Length == 0 ||
-                    hashTerm.Length != 0 && asset.HashText.Contains(hashTerm, StringComparison.OrdinalIgnoreCase) ||
-                    asset.Archive.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                    asset.TypeName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                    asset.Audio?.Name?.Contains(term, StringComparison.OrdinalIgnoreCase) == true ||
-                    asset.Audio?.Language.Contains(term, StringComparison.OrdinalIgnoreCase) == true))
+                (asset.Entry is { } row && (row.IsBitmap ? textureMatches.Contains(row.NameHash) : modelMatches.Contains(row))
+                    || asset.Material is { } material && materialMatches.Contains(material)
+                    || search.Matches(asset)))
             .DistinctBy(asset => asset.Identity)
             .ToArray();
     }

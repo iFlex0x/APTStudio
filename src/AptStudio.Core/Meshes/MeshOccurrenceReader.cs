@@ -329,7 +329,7 @@ public static class MeshOccurrenceReader
             errors);
     }
 
-    public static MeshOccurrenceReadResult ReadGeometry(
+    internal static MeshOccurrenceReadResult ReadGeometry(
         MeshBodyResolver bodies,
         ulong nameHash,
         CancellationToken cancellationToken = default)

@@ -26,15 +26,10 @@ internal sealed record GameSessionLoad(
     Task<GameSessionLoadResult> Completion);
 
 /// <summary>
-/// Owner-thread-affine authority for the current game session. Each load has two owners of one
-/// cancellation scope: the loader, which releases on publish, abandon, supersede, close or dispose;
-/// and the worker, which retains a reference before scheduling and releases it after the scheduled
-/// delegate ends. The source is disposed only after both references are released, so logical
-/// abandonment invalidates publication immediately while a non-cooperative worker can still use its
-/// token. A loaded but unpublished candidate keeps <see cref="IsLoading"/> true and stays in
-/// the current operation so <see cref="Abandon"/> and <see cref="Close"/> can dispose it.
-/// Publication retires the previous session until <see cref="EndApply"/> so a cancellation callback
-/// cannot interrupt the synchronous UI apply.
+/// The loader and scheduled worker each own a cancellation reference. Abandonment
+/// rejects publication immediately; the worker can still use its token until it exits.
+/// The loader owns an unpublished candidate and holds the retired session until
+/// <see cref="EndApply"/> to keep cancellation callbacks out of the UI apply.
 /// </summary>
 internal sealed class GameSessionLoader : IDisposable
 {
@@ -47,10 +42,7 @@ internal sealed class GameSessionLoader : IDisposable
     private readonly int _ownerThreadId;
     private readonly SessionLoad _load;
 
-    // Contract for the scheduler seam: the returned task must not complete before the scheduled
-    // delegate ends. The worker's scope reference is released only after that task completes, so
-    // the token's guaranteed lifetime is tied to the same completion. The loader does not claim
-    // safety against a scheduler that reports completion early.
+    // The scheduled task must outlive its delegate; completion releases the token reference.
     private readonly Func<Func<GameSession>, CancellationToken, Task<GameSession>> _schedule;
     private readonly LoadGeneration _generation = new();
     private LoadOperation? _operation;
@@ -69,8 +61,6 @@ internal sealed class GameSessionLoader : IDisposable
         _ownerThreadId = Environment.CurrentManagedThreadId;
         _load = load ?? LoadDefault;
 
-        // The scheduler seam exists so tests can prove deferred and failed scheduling without
-        // thread-pool starvation. Production always uses Task.Run.
         _schedule = schedule ?? (static (work, token) => Task.Run(work, token));
     }
 

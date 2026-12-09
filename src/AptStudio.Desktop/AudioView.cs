@@ -299,8 +299,6 @@ internal sealed class AudioView : Panel
 
     public bool IsPlaying => _player.IsPlaying;
 
-    public TimeSpan Position => _player.Position;
-
     private double Duration => _entry?.DurationSeconds ?? 0;
 
     private TimeSpan SliderPosition => TimeSpan.FromSeconds(

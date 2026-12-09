@@ -90,20 +90,6 @@ public sealed record MaterialCatalog
 
     public int Cached { get; init; }
 
-    public void Deconstruct(
-        out IReadOnlyList<MaterialEntry> Entries,
-        out IReadOnlyList<MaterialArchive> Archives,
-        out IReadOnlyList<CatalogFailure> Failures,
-        out int Scanned,
-        out int Cached)
-    {
-        Entries = this.Entries;
-        Archives = this.Archives;
-        Failures = this.Failures;
-        Scanned = this.Scanned;
-        Cached = this.Cached;
-    }
-
     internal static MaterialCatalog FromOwned(
         IReadOnlyList<MaterialEntry> entries,
         IReadOnlyList<MaterialArchive> archives,

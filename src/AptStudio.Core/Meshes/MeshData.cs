@@ -68,22 +68,6 @@ public sealed record MeshIndexSet
         init => _groups = PublishedList<MeshGroup>.Copy(value);
     }
 
-    public void Deconstruct(
-        out int IndexCount,
-        out int IndexSize,
-        out ushort Flags,
-        out ulong Hash,
-        out int DataOffset,
-        out IReadOnlyList<MeshGroup> Groups)
-    {
-        IndexCount = this.IndexCount;
-        IndexSize = this.IndexSize;
-        Flags = this.Flags;
-        Hash = this.Hash;
-        DataOffset = this.DataOffset;
-        Groups = this.Groups;
-    }
-
     internal static MeshIndexSet FromOwned(
         int indexCount,
         int indexSize,
@@ -591,14 +575,17 @@ public sealed record MeshData
         }
 
         bool anyNormalStream = false;
+        bool anyColorStream = false;
         for (int setIndex = 0; setIndex < IndexSets.Count; setIndex++)
         {
             anyNormalStream |= Streams[setIndex].Stride is 32 or 36;
+            anyColorStream |= Streams[setIndex].Stride == 32;
         }
 
         Vector3[] positions = new Vector3[(int)vertexCount];
         Vector2[] uvs = new Vector2[(int)vertexCount];
         Vector3[] normals = anyNormalStream ? new Vector3[(int)vertexCount] : [];
+        Vector4[] colors = anyColorStream ? new Vector4[(int)vertexCount] : [];
         bool allNormals = anyNormalStream;
         int[] indices = new int[(int)indexCount];
         List<MeshDraw> draws = new();
@@ -630,6 +617,21 @@ public sealed record MeshData
             {
                 allNormals = false;
             }
+
+            if (colors.Length > 0)
+            {
+                if (stream.Stride == 32)
+                {
+                    ReadColors(
+                        stream,
+                        colors.AsSpan(vertexBase, stream.VertexCount),
+                        cancellationToken);
+                }
+                else
+                {
+                    colors.AsSpan(vertexBase, stream.VertexCount).Fill(Vector4.One);
+                }
+            }
             MeshIndexSet set = IndexSets[setIndex];
             ReadIndices(
                 set,
@@ -659,7 +661,8 @@ public sealed record MeshData
             PublishedList<ulong>.Copy(materialNames),
             IndexSets.Count > 1 && HasMeasuredSplitBindings(drawSets)
                 ? Streams.Take(IndexSets.Count).Select(stream => stream.VertexCount).ToImmutableArray()
-                : []);
+                : [],
+            colors.Length > 0 ? colors : null);
     }
 
     public MeshSkinShape ToSkinShape()
@@ -965,6 +968,29 @@ public sealed record MeshData
             }
 
             target[index] = new Vector2(u, v);
+        }
+    }
+
+    private void ReadColors(
+        MeshStream stream,
+        Span<Vector4> target,
+        CancellationToken cancellationToken)
+    {
+        // Stride 32 carries the measured R8G8B8A8_UNORM color at +28..31.
+        // Stride 36 uses those bytes for a second UV pair, so it has no color.
+        for (int index = 0; index < target.Length; index++)
+        {
+            if ((index & 4095) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            int at = stream.DataOffset + index * stream.Stride + 28;
+            target[index] = new Vector4(
+                Payload[at] / 255f,
+                Payload[at + 1] / 255f,
+                Payload[at + 2] / 255f,
+                Payload[at + 3] / 255f);
         }
     }
 

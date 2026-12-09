@@ -432,6 +432,11 @@ internal sealed class MeshView : Control
                 SurfaceTriangle texture = surfaceTextures is null
                     ? SurfaceTriangle.Shaded
                     : surfaceTextures.Triangle(triangle / 3, i0, i1, i2, inverseW);
+                if (texture.IsHidden)
+                {
+                    continue;
+                }
+
                 Rasterize(
                     (sx[i0], sy[i0], sz[i0]),
                     (sx[i1], sy[i1], sz[i1]),
@@ -443,6 +448,11 @@ internal sealed class MeshView : Control
                     depth,
                     width,
                     height);
+                continue;
+            }
+
+            if (surfaceTextures?.IsHidden(triangle / 3) == true)
+            {
                 continue;
             }
 

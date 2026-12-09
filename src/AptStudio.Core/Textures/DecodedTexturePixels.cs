@@ -13,8 +13,10 @@ namespace AptStudio.Core.Textures;
 public sealed class DecodedTexturePixels
 {
     private readonly ColorRgba32[] _pixels;
+    private readonly ushort[]? _gray16;
 
-    internal DecodedTexturePixels(int mip, int width, int height, ColorRgba32[] pixels)
+    internal DecodedTexturePixels(
+        int mip, int width, int height, ColorRgba32[] pixels, ushort[]? gray16 = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(mip);
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
@@ -25,10 +27,62 @@ public sealed class DecodedTexturePixels
             throw new ArgumentException("Pixel count does not match the dimensions.", nameof(pixels));
         }
 
+        if (gray16 is not null && gray16.LongLength != (long)width * height)
+        {
+            throw new ArgumentException("Gray16 count does not match the dimensions.", nameof(gray16));
+        }
+
         Mip = mip;
         Width = width;
         Height = height;
         _pixels = pixels;
+        _gray16 = gray16;
+    }
+
+    public bool HasGray16 => _gray16 is not null;
+
+    /// <summary>Creates 16-bit scalar pixels while retaining 8-bit display pixels.</summary>
+    public static DecodedTexturePixels FromGray16(
+        int mip, int width, int height, ReadOnlySpan<ushort> gray16)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(mip);
+        ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
+        if (gray16.Length != (long)width * height)
+        {
+            throw new ArgumentException("Gray16 length does not match the dimensions.", nameof(gray16));
+        }
+
+        ColorRgba32[] pixels = new ColorRgba32[(long)width * height];
+        ushort[] values = new ushort[pixels.Length];
+        for (int index = 0; index < pixels.Length; index++)
+        {
+            ushort value = gray16[index];
+            byte luminance = (byte)(((long)value * 255 + 32767) / 65535);
+            pixels[index] = new ColorRgba32(luminance, luminance, luminance, 255);
+            values[index] = value;
+        }
+
+        return new DecodedTexturePixels(mip, width, height, pixels, values);
+    }
+
+    /// <summary>Copies 16-bit samples in PNG's big-endian byte order.</summary>
+    public byte[] ToGray16BigEndian()
+    {
+        if (_gray16 is null)
+        {
+            throw new InvalidOperationException("The decoded image has no 16-bit samples.");
+        }
+
+        byte[] bytes = new byte[_gray16.Length * 2];
+        for (int index = 0; index < _gray16.Length; index++)
+        {
+            ushort value = _gray16[index];
+            bytes[index * 2] = (byte)(value >> 8);
+            bytes[index * 2 + 1] = (byte)value;
+        }
+
+        return bytes;
     }
 
     public int Mip { get; }
@@ -86,6 +140,36 @@ public sealed class DecodedTexturePixels
             destination[at + 2] = pixel.b;
             destination[at + 3] = pixel.a;
         }
+    }
+
+    /// <summary>
+    /// True only for an opaque, uniformly white image. The decoder uses this to
+    /// classify the 0x06 neutral placeholder after reading the stored payload.
+    /// </summary>
+    public bool IsOpaqueWhite()
+    {
+        foreach (ColorRgba32 pixel in _pixels)
+        {
+            if (pixel.r != 255 || pixel.g != 255 || pixel.b != 255 || pixel.a != 255)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public bool IsOpaque()
+    {
+        foreach (ColorRgba32 pixel in _pixels)
+        {
+            if (pixel.a != 255)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>

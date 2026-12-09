@@ -131,16 +131,7 @@ public static class AssetFileEnumeration
                     }
                     cancellationToken.ThrowIfCancellationRequested();
                 }
-                catch (FileNotFoundException)
-                {
-                    if (isRoot && requiredRoot)
-                    {
-                        ReportMissingRoot(rootPath);
-                    }
-
-                    continue;
-                }
-                catch (DirectoryNotFoundException)
+                catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
                 {
                     if (isRoot && requiredRoot)
                     {

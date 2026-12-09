@@ -8,11 +8,7 @@ namespace AptStudio.Core.Audio;
 public static class WemConverter
 {
     /// <summary>
-    /// Largest WEM this application retains for conversion. The largest measured
-    /// shipped body is 14,815,555 bytes; 16 MiB is a resource policy with modest
-    /// headroom, not a format limit. Callers should read through
-    /// <see cref="ReadWem"/> so an untrusted uint extent cannot become a huge or
-    /// negative managed allocation.
+    /// Allocation limit for conversion; the largest sampled WEM was 14,815,555 bytes.
     /// </summary>
     public const int MaxWemBytes = 16 * 1024 * 1024;
 
@@ -24,8 +20,6 @@ public static class WemConverter
     /// Wwise builds. The conversion library has no cancellation callback, so the
     /// token is observed before and after conversion only.
     /// </summary>
-    public static byte[] ToOgg(byte[] wem) => ToOgg(wem, CancellationToken.None);
-
     public static byte[] ToOgg(byte[] wem, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(wem);
@@ -64,11 +58,7 @@ public static class WemConverter
     }
 
     /// <summary>
-    /// Reads exactly one WEM extent after validating the uint size against the
-    /// measured retained limit and the stream's physical length. The allocation
-    /// is made only after those checks. Reads are chunked so cancellation is
-    /// observed during a large copy; the conversion library itself is not
-    /// cancellable.
+    /// Reads one validated WEM extent, checking cancellation between chunks.
     /// </summary>
     public static byte[] ReadWem(
         Stream stream,
@@ -131,11 +121,6 @@ public static class WemConverter
         return wem;
     }
 
-    /// <summary>
-    /// Reads a bounded WEM extent and converts it. Use this overload when the
-    /// caller has an archive stream and a catalog <c>uint</c> size; the read is
-    /// checked before allocation and conversion.
-    /// </summary>
     public static byte[] ToOgg(
         Stream stream,
         long offset,

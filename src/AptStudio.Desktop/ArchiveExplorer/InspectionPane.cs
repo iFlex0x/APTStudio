@@ -13,7 +13,7 @@ namespace AptStudio.Desktop.ArchiveExplorer;
 internal sealed class InspectionPane : UserControl
 {
     private readonly ExplorerAppearance _appearance;
-    private readonly Func<bool>? _textureExportAuthority;
+    private readonly Func<bool>? _exportAuthority;
     private readonly SplitContainer _split;
     private readonly Panel _canvas = new() { Dock = DockStyle.Fill, BackColor = ExplorerAppearance.Canvas };
     private readonly ToolStripLabel _title = new();
@@ -37,10 +37,10 @@ internal sealed class InspectionPane : UserControl
     internal InspectionPane(
         ExplorerAppearance appearance,
         Action? detach,
-        Func<bool>? textureExportAuthority = null)
+        Func<bool>? exportAuthority = null)
     {
         _appearance = appearance;
-        _textureExportAuthority = textureExportAuthority;
+        _exportAuthority = exportAuthority;
         Dock = DockStyle.Fill;
         ToolStrip top = appearance.Bar(_title);
         if (detach is not null)
@@ -226,7 +226,7 @@ internal sealed class InspectionPane : UserControl
                         && !_selection.IsCancellationRequested
                         && ReferenceEquals(_assets, assets)
                         && Equals(_target, target)
-                        && (_textureExportAuthority?.Invoke() ?? true));
+                        && (_exportAuthority?.Invoke() ?? true));
                 texture.Select(row.Texture, row.Status == "Unavailable" ? "Body unavailable. See Properties."
                     : "This texture codec or surface layout cannot be previewed.");
                 if (row.Entry?.Bitmap is { } head)
@@ -246,11 +246,15 @@ internal sealed class InspectionPane : UserControl
                     child => Navigate?.Invoke(child));
                 _model = model;
                 _canvas.Controls.Add(model);
+                model.ExportRequested += () => ExportRequested?.Invoke(target,
+                    () => !IsDisposed && !token.IsCancellationRequested
+                        && ReferenceEquals(_assets, assets) && Equals(_target, target)
+                        && (_exportAuthority?.Invoke() ?? true));
                 Attach(model.Detail);
                 if (model.UsedBy is { } uses)
                 {
                     Attach(uses);
-                    model.UsesRequested += () => _tabs.SelectedTab = uses;
+                    model.UsesRequested += () => SelectTab(uses);
                     LoadOnTabActivation(
                         uses,
                         () => _ = AsyncFaults.Observe(
@@ -271,7 +275,7 @@ internal sealed class InspectionPane : UserControl
                         "skeleton navigation");
                 if (row.Type == AssetTypes.Skin)
                 {
-                    _tabs.SelectedTab = model.Detail;
+                    SelectTab(model.Detail);
                 }
 
                 _ = AsyncFaults.Observe(model.LoadAsync(), "model preview load");
@@ -289,11 +293,11 @@ internal sealed class InspectionPane : UserControl
                             && Equals(_target, target)
                             && ReferenceEquals(_material, material)
                             && material.IsExportCurrent(texture)
-                            && (_textureExportAuthority?.Invoke() ?? true));
+                            && (_exportAuthority?.Invoke() ?? true));
                 _material = material;
                 _canvas.Controls.Add(material);
                 Attach(material.Slots);
-                _tabs.SelectedTab = material.Slots;
+                SelectTab(material.Slots);
                 _ = AsyncFaults.Observe(material.LoadAsync(), "material preview load");
                 break;
             case AssetTypes.Audio:
@@ -319,7 +323,7 @@ internal sealed class InspectionPane : UserControl
                     child => Navigate?.Invoke(child));
                 _canvas.Controls.Add(skeleton);
                 Attach(skeleton.Uses);
-                skeleton.UsesRequested += () => _tabs.SelectedTab = skeleton.Uses;
+                skeleton.UsesRequested += () => SelectTab(skeleton.Uses);
                 LoadOnTabActivation(
                     skeleton.Uses,
                     () => _ = AsyncFaults.Observe(
@@ -337,7 +341,7 @@ internal sealed class InspectionPane : UserControl
         if (state.InspectorTab is { } tab && _tabs.TabPages.Cast<TabPage>()
             .FirstOrDefault(page => page.Name == tab) is { } selectedTab)
         {
-            _tabs.SelectedTab = selectedTab;
+            SelectTab(selectedTab);
         }
 
         void Attach(TabPage page)
@@ -348,6 +352,40 @@ internal sealed class InspectionPane : UserControl
         }
 
         void Add(string property, string value) => _properties.Items.Add(new ListViewItem([property, value]));
+    }
+
+    private void SelectTab(TabPage page)
+    {
+        if (ReferenceEquals(_tabs.SelectedTab, page))
+        {
+            return;
+        }
+
+        WithoutTabFocus(() => _tabs.SelectedTab = page);
+    }
+
+    private void WithoutTabFocus(Action action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        // Programmatic tab selection steals focus from search unless the tabs are disabled.
+        // Leave them enabled when the inspector already owns focus.
+        bool disabled = _tabs.Enabled && !_tabs.ContainsFocus;
+        if (disabled)
+        {
+            _tabs.Enabled = false;
+        }
+
+        try
+        {
+            action();
+        }
+        finally
+        {
+            if (disabled)
+            {
+                _tabs.Enabled = true;
+            }
+        }
     }
 
     private void ReleaseWorkspaces()
@@ -366,11 +404,13 @@ internal sealed class InspectionPane : UserControl
             _canvas.Controls[0].Dispose();
         }
 
-        while (_tabs.TabPages.Count > 1)
+        WithoutTabFocus(() =>
         {
-            _tabs.TabPages[1].Dispose();
-        }
-
+            while (_tabs.TabPages.Count > 1)
+            {
+                _tabs.TabPages[1].Dispose();
+            }
+        });
         _properties.Items.Clear();
     }
 

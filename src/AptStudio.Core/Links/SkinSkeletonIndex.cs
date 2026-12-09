@@ -9,18 +9,10 @@ namespace AptStudio.Core.Links;
 public sealed record SkinSkeletonUse(AssetEntry Row, ulong SkeletonRoot, uint Kind)
 {
     /// <summary>
-    /// Valid logical catalog rows that reference the decoded physical body:
-    /// the row name matches the probed header, its declared extent holds
-    /// <c>0x33 + head.LinkSize</c>, and its declared span fits the opened
-    /// body stream. Ordered by archive path (ordinal-ignore-case) then input
-    /// ordinal. Unavailable aliases are excluded; a wholly unavailable body
-    /// is diagnosed without an entry. This is not the set of physical aliases
-    /// of the body.
+    /// Logical rows whose names match and whose declared spans contain
+    /// <c>0x33 + head.LinkSize</c> bytes. Sorted by archive path (ordinal-ignore-case),
+    /// then input order.
     /// </summary>
-    /// <remarks>
-    /// This init property participates in record equality, <c>GetHashCode</c>
-    /// and <c>ToString</c>. List equality is reference equality.
-    /// </remarks>
     public IReadOnlyList<AssetEntry> Occurrences { get; init; } = Array.Empty<AssetEntry>();
 
     public ulong NameHash => Row.NameHash;
@@ -44,7 +36,11 @@ public sealed record SkinSkeletonIndex(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        return Load(catalog.Entries, progress, cancellationToken);
+        SkinSkeletonIndex index = Load(catalog.Entries, progress, cancellationToken);
+        return catalog.Failures.Count == 0 ? index : index with
+        {
+            Failures = catalog.Failures.Concat(index.Failures).Distinct().ToList().AsReadOnly(),
+        };
     }
 
     public static SkinSkeletonIndex Load(

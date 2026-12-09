@@ -11,7 +11,8 @@ public sealed record SkeletonBone(
     ulong NameHash,
     ulong OwnerHash,
     int ParentIndex,
-    int FirstChildIndex,
+    int NextSiblingIndex,
+    int PreviousSiblingIndex,
     Matrix4x4 BindWorld)
 {
     public Vector3 Position => new(BindWorld.M41, BindWorld.M42, BindWorld.M43);
@@ -56,18 +57,22 @@ public sealed record SkeletonData(
             int at = 4 + index * BoneRecordSize;
             ulong nameHash = BinaryPrimitives.ReadUInt64LittleEndian(body.AsSpan(at + 0xC4));
             ulong ownerHash = BinaryPrimitives.ReadUInt64LittleEndian(body.AsSpan(at + 0xCC));
-            int parent = BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(at + 0x120));
-            int firstChild = BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(at + 0x124));
+            int parent = BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(at + 0x11C));
+            int nextSibling = BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(at + 0x120));
+            int previousSibling = BinaryPrimitives.ReadInt32LittleEndian(body.AsSpan(at + 0x124));
             if (nameHash == 0 || ownerHash != head.NameHash)
             {
                 throw new InvalidDataException(
                     $"{source}: bone {index} name or owner does not match the skeleton.");
             }
 
-            if (parent < -1 || parent >= count || firstChild < -1 || firstChild >= count)
+            if (parent < -1 || parent >= count
+                || nextSibling < -1 || nextSibling >= count
+                || previousSibling < -1 || previousSibling >= count)
             {
                 throw new InvalidDataException(
-                    $"{source}: bone {index} parent {parent} or first child {firstChild} is out of range.");
+                    $"{source}: bone {index} parent {parent}, next sibling {nextSibling} "
+                    + $"or previous sibling {previousSibling} is out of range.");
             }
 
             float m00 = BinaryPrimitives.ReadSingleLittleEndian(body.AsSpan(at + 0xD4));
@@ -106,7 +111,8 @@ public sealed record SkeletonData(
                 nameHash,
                 ownerHash,
                 parent,
-                firstChild,
+                nextSibling,
+                previousSibling,
                 new Matrix4x4(
                     m00, m01, m02, m03,
                     m10, m11, m12, m13,
@@ -114,12 +120,12 @@ public sealed record SkeletonData(
                     m30, m31, m32, m33));
         }
 
-        // Parent links are the only hierarchy relation interpreted here; the
-        // first-child field is exposed as stored because its reciprocal
-        // semantics are not independently verified. Multi-root skeletons stay
-        // legal. This iterative walk is O(count) and runs before any consumer
-        // sees the graph; SkinDeformer.BuildPose keeps its guard for directly
-        // constructed SkeletonData.
+        // Parent links are the hierarchy relation interpreted here. The
+        // +0x120/+0x124 fields are reciprocal sibling links, not parent or
+        // first-child pointers; they are exposed as stored only. Multi-root
+        // skeletons stay legal. This iterative walk is O(count) and runs before
+        // any consumer sees the graph; SkinDeformer.BuildPose keeps its guard
+        // for directly constructed SkeletonData.
         byte[] state = new byte[count];
         for (int index = 0; index < count; index++)
         {
@@ -156,16 +162,4 @@ public sealed record SkeletonData(
             body.Length - (int)recordsEnd);
     }
 
-    public SkeletonBone? Find(ulong nameHash)
-    {
-        foreach (SkeletonBone bone in Bones)
-        {
-            if (bone.NameHash == nameHash)
-            {
-                return bone;
-            }
-        }
-
-        return null;
-    }
 }

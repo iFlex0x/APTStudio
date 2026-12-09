@@ -373,19 +373,5 @@ internal sealed class PosePreview : Panel
         _view.SetMesh(_scene.BindPose);
     }
 
-    public void SetWireframe(bool wireframe) => _view.SetWireframe(wireframe);
-
     public void Fit() => _view.Fit();
-
-    public void Reset()
-    {
-        if (_scene is null)
-        {
-            return;
-        }
-
-        _view.SetMesh(_scene.BindPose);
-        _frame = 0;
-        _applied = false;
-    }
 }
