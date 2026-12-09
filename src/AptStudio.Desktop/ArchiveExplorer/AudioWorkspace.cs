@@ -8,7 +8,7 @@ namespace AptStudio.Desktop.ArchiveExplorer;
 
 internal sealed class AudioWorkspace : UserControl
 {
-    private readonly ResearchAssets _assets;
+    private readonly ExplorerAssets _assets;
     private readonly AudioEntry _entry;
     private readonly CancellationToken _lifetime;
     private readonly AudioExportController _export;
@@ -28,7 +28,7 @@ internal sealed class AudioWorkspace : UserControl
 
     internal AudioWorkspace(
         ExplorerAppearance appearance,
-        ResearchAssets assets,
+        ExplorerAssets assets,
         AudioEntry entry,
         CancellationToken lifetime)
     {
@@ -73,8 +73,7 @@ internal sealed class AudioWorkspace : UserControl
 
     private async Task ExportAsync()
     {
-        // The view gate is a presentation duplicate of ExportCommandController's real
-        // busy gate; keep it aligned with the controller that owns this workspace.
+        // The view gate mirrors ExportCommandController's busy gate.
         _view.SetExportBlocked(true);
         try
         {
@@ -118,7 +117,7 @@ internal sealed class AudioWorkspace : UserControl
         catch (OperationCanceledException)
         {
         }
-        catch (Exception error) when (ResearchAssets.ReadFault(error))
+        catch (Exception error) when (ExplorerAssets.ReadFault(error))
         {
             if (!_disposed && !token.IsCancellationRequested)
             {
@@ -151,9 +150,8 @@ internal sealed class AudioWorkspace : UserControl
         if (disposing && !_disposed)
         {
             _disposed = true;
-            // The active operation owns its linked source and disposes it after the
-            // scheduled conversion ends. Detach after cancelling so that a second
-            // cancellation source can never be disposed by this workspace.
+            // The active operation owns its linked source. Detach after cancelling so a
+            // second cancellation source is never disposed by this workspace.
             _playback?.Cancel();
             _playback = null;
             _view.Reset();

@@ -3,13 +3,9 @@
 
 namespace AptStudio.Core.IO;
 
-/// <summary>
-/// Shared load, stat, scan and optional cache-write sequence for archive scan
-/// caches. Each format keeps its own envelope, row codec and structural
-/// validation; this helper owns only the sequence they repeat: observe the
-/// source before the cache read, scan on a miss, re-stat after the scan, and
-/// publish a cache entry only for a scan that did not race a file change.
-/// </summary>
+// Each format keeps its own envelope, row codec and validation; this helper owns
+// only the shared sequence and publishes a cache entry only for a scan that did
+// not race a file change.
 internal static class ScanCache<TEntry>
 {
     internal delegate bool CacheReader(
@@ -38,8 +34,8 @@ internal static class ScanCache<TEntry>
         ArgumentNullException.ThrowIfNull(tryRead);
         cancellationToken.ThrowIfCancellationRequested();
 
-        // FileInfo caches its first stat. Force it before the cache read so the
-        // post-scan comparison cannot compare the post-scan file with itself.
+        // FileInfo caches its first stat; read it before the cache read so the
+        // post-scan comparison has a real baseline.
         FileInfo before = observedArchive ?? new FileInfo(archivePath);
         long beforeLength = before.Length;
         DateTime beforeWrite = before.LastWriteTimeUtc;
@@ -58,8 +54,8 @@ internal static class ScanCache<TEntry>
             ? stabilize(scanned, after)
             : scanned;
 
-        // The cache is optional; a read-only or unavailable cache root must not
-        // fail the scan. A malformed write payload still surfaces.
+        // A read-only or unavailable cache root must not fail the scan; a
+        // malformed write payload still surfaces.
         if (stable && write is not null)
         {
             try

@@ -24,7 +24,6 @@ internal static class CliErrors
         }
     }
 
-    // Let malformed cache data surface as an unexpected error in these listings.
     internal static int ExpectedIo(Func<int> body)
     {
         try

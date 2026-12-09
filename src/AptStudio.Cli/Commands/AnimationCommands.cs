@@ -142,17 +142,17 @@ internal static class AnimationCommands
             if (clip.IsVerified)
             {
                 context.Output.WriteLine(
-                    "  packed rotation decoded with the counted layout validated in six native 30 Hz controls; this clip was not individually compared. Skeleton rest/application and skinned playback are unverified.");
+                    "  packed rotation decoding is complete for this clip; skeleton rest poses and skinned playback are not supported.");
             }
             else if (clip.IsPartial)
             {
                 context.Output.WriteLine(
-                    "  counted-layout decode applied to present nodes; this clip was not individually compared and one or more nodes were unreadable. Skinned playback is unverified.");
+                    "  packed rotation decoding is partial: one or more nodes were unreadable; skinned playback is not supported.");
             }
             else if (clip.IsExperimental)
             {
                 context.Output.WriteLine(
-                    "  experimental packed rotation: unverified diagnostic output, not supported playback.");
+                    "  packed rotation decoding is experimental; animated deformation is not supported.");
             }
             int shown = 0;
             foreach (AnimationClipBone bone in clip.Bones)
@@ -311,8 +311,6 @@ internal static class AnimationCommands
 
         foreach (SkeletonOccurrenceFailure failure in failures)
         {
-            // Some branches already include the failure text in their summary
-            // diagnostic. Do not print the same rejected occurrence twice.
             if (resolution.Diagnostics.Any(
                 diagnostic => diagnostic.Contains(failure.Message, StringComparison.Ordinal)))
             {

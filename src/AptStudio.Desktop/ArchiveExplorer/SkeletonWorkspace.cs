@@ -9,22 +9,22 @@ namespace AptStudio.Desktop.ArchiveExplorer;
 
 internal sealed class SkeletonWorkspace : UserControl
 {
-    private readonly ResearchAssets _assets;
+    private readonly ExplorerAssets _assets;
     private readonly PreviewPipeline _preview;
     private readonly SkeletonEntry _entry;
     private readonly CancellationToken _lifetime;
     private readonly SkeletonView _view = new() { Dock = DockStyle.Fill };
     private readonly ListView _uses;
-    private readonly Action<ResearchTarget> _openTarget;
+    private readonly Action<AssetTarget> _openTarget;
     private Task? _usesTask;
 
     internal SkeletonWorkspace(
         ExplorerAppearance appearance,
-        ResearchAssets assets,
+        ExplorerAssets assets,
         PreviewPipeline preview,
         SkeletonEntry entry,
         CancellationToken lifetime,
-        Action<ResearchTarget> open)
+        Action<AssetTarget> open)
     {
         _assets = assets;
         _preview = preview;
@@ -81,7 +81,7 @@ internal sealed class SkeletonWorkspace : UserControl
         catch (OperationCanceledException)
         {
         }
-        catch (Exception error) when (ResearchAssets.ReadFault(error))
+        catch (Exception error) when (ExplorerAssets.ReadFault(error))
         {
             if (!IsDisposed && !_lifetime.IsCancellationRequested)
             {
@@ -139,7 +139,7 @@ internal sealed class SkeletonWorkspace : UserControl
                 Tag = use,
             });
         }
-        if (ResearchAssets.CatalogDiagnostic("skin-skeleton index", index.Failures) is { } issue)
+        if (ExplorerAssets.CatalogDiagnostic("skin-skeleton index", index.Failures) is { } issue)
         {
             _uses.Items.Add(new ListViewItem(["", issue, "", ""]));
             Uses.Text = "Used by (partial)";
@@ -161,7 +161,7 @@ internal sealed class SkeletonWorkspace : UserControl
         if (_uses.SelectedItems.Count > 0
             && _uses.SelectedItems[0].Tag is SkinSkeletonUse use)
         {
-            _openTarget(new ResearchTarget(new ResearchAsset(use.Row)));
+            _openTarget(new AssetTarget(new AssetRow(use.Row)));
         }
     }
 }

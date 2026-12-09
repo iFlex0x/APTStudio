@@ -111,12 +111,8 @@ public sealed class MeshGeometry
 
     public ImmutableArray<int> Indices { get; }
 
-    /// <summary>
-    /// Optional per-vertex stored normals. The measured stride-32/36 first
-    /// streams carry a signed byte triple at +16..18; other layouts and
-    /// synthetic geometry leave this empty and the preview falls back to face
-    /// normals. Length is either zero or equal to <see cref="Positions"/>.
-    /// </summary>
+    // Per-vertex stored normals for stride-32/36 streams (signed bytes at +16..18).
+    // Empty when absent, otherwise the same length as Positions.
     public ImmutableArray<Vector3> Normals { get; }
 
     public Vector3 Min { get; }
@@ -272,10 +268,8 @@ public sealed record MeshData
             return FromOwned(head, [], [], payload);
         }
 
-        // The streamed layout is identified by its measured first-stream
-        // header, not by catching a downstream validation failure. A payload
-        // that carries that header stays in the streamed path; its errors are
-        // not reinterpreted as the compact variant.
+        // The streamed layout is identified by its first-stream header; its errors
+        // are not reinterpreted as the compact variant.
         if (!HasStreamedSignature(payload))
         {
             MeshData? compact = TryParseCompact(head, payload, source);
@@ -391,7 +385,7 @@ public sealed record MeshData
                 0 => 2,
                 8 => 4,
                 _ => throw new InvalidDataException(
-                    $"{source}: index set {index} format {indexFormat} is not measured."),
+                    $"{source}: index set {index} has unsupported format {indexFormat}."),
             };
             ulong hash = BinaryPrimitives.ReadUInt64LittleEndian(payload.AsSpan(at + 8));
             at += 16;
@@ -482,11 +476,8 @@ public sealed record MeshData
             throw new InvalidDataException("mesh has no index set for its geometry.");
         }
 
-        // An index set is associated with the stream of the same index. One
-        // indexed submesh is supported even when extra attribute/LOD streams
-        // exist; those streams are not referenced by the index set. Multiple
-        // index sets are a different projection contract, so report the
-        // unsupported projection instead of returning only the first set.
+        // Index set i pairs with stream i; extra streams are not indexed. Multiple
+        // index sets need ToSurface instead of a single-set projection.
         if (IndexSets.Count > 1)
         {
             throw new NotSupportedException(
@@ -555,8 +546,6 @@ public sealed record MeshData
                 $"mesh has {IndexSets.Count} index sets but {Streams.Count} vertex streams.");
         }
 
-        // Crafted records bypass parsing; validate the shape a parser would have
-        // guaranteed before allocating or reading from record-supplied offsets.
         long vertexCount = 0;
         long indexCount = 0;
         for (int setIndex = 0; setIndex < IndexSets.Count; setIndex++)
@@ -592,8 +581,7 @@ public sealed record MeshData
         List<int> drawSets = new();
         int vertexBase = 0;
         int indexBase = 0;
-        // Streams beyond IndexSets.Count have no same-index index set and are
-        // not part of the indexed surface.
+        // Streams beyond IndexSets.Count are not part of the indexed surface.
         for (int setIndex = 0; setIndex < IndexSets.Count; setIndex++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -659,7 +647,7 @@ public sealed record MeshData
             uvs,
             draws,
             PublishedList<ulong>.Copy(materialNames),
-            IndexSets.Count > 1 && HasMeasuredSplitBindings(drawSets)
+            IndexSets.Count > 1 && HasSplitBindings(drawSets)
                 ? Streams.Take(IndexSets.Count).Select(stream => stream.VertexCount).ToImmutableArray()
                 : [],
             colors.Length > 0 ? colors : null);
@@ -714,7 +702,7 @@ public sealed record MeshData
                 $"mesh skin shape needs {vertexCount} vertices.");
         }
 
-        if (IndexSets.Count > 1 && !HasMeasuredSplitBindings(drawSets))
+        if (IndexSets.Count > 1 && !HasSplitBindings(drawSets))
         {
             throw new NotSupportedException(
                 "split draw buffer selectors do not match the indexed streams.");
@@ -730,7 +718,7 @@ public sealed record MeshData
             drawSets.ToImmutableArray());
     }
 
-    private bool HasMeasuredSplitBindings(IReadOnlyList<int> drawSets)
+    private bool HasSplitBindings(IReadOnlyList<int> drawSets)
     {
         MeshIndexSet last = IndexSets[^1];
         long at = last.DataOffset + (long)last.IndexCount * last.IndexSize
@@ -740,8 +728,7 @@ public sealed record MeshData
             return false;
         }
 
-        // The stored vertex and index selectors must corroborate the pairing
-        // derived from the group ranges before we bind split skin weights.
+        // The stored vertex and index selectors must corroborate the group-derived pairing.
         foreach (int setIndex in drawSets)
         {
             ReadOnlySpan<byte> selectors = Payload[(int)at..];
@@ -804,7 +791,7 @@ public sealed record MeshData
         if (set.IndexSize is not (2 or 4))
         {
             throw new InvalidDataException(
-                $"mesh index set {index} size {set.IndexSize} is not measured.");
+                $"mesh index set {index} has unsupported size {set.IndexSize}.");
         }
 
         if (set.DataOffset < 0)
@@ -917,9 +904,8 @@ public sealed record MeshData
         Span<Vector3> target,
         CancellationToken cancellationToken)
     {
-        // Only the measured stride-32/36 first-stage layouts carry the signed
-        // byte triple at +16..18. Stride 20 and compact stride 12 fall back to
-        // face normals instead of guessing another field.
+        // Only stride-32/36 carry the signed byte normal triple at +16..18; other
+        // layouts use face normals.
         for (int index = 0; index < target.Length; index++)
         {
             if ((index & 4095) == 0)
@@ -958,9 +944,8 @@ public sealed record MeshData
                 BinaryPrimitives.ReadUInt16LittleEndian(Payload[at..]));
             float v = (float)BitConverter.UInt16BitsToHalf(
                 BinaryPrimitives.ReadUInt16LittleEndian(Payload[(at + 2)..]));
-            // The installed corpus uses +/-Infinity as a no-UV sentinel in
-            // stride-36 streams, but contains no NaN UVs. NaN would alias the
-            // compact layout's missing-attribute sentinel, so reject it.
+            // Infinity is the no-UV sentinel; NaN is rejected because it aliases the
+            // compact layout's missing-attribute sentinel.
             if (float.IsNaN(u) || float.IsNaN(v))
             {
                 throw new InvalidDataException(
@@ -976,8 +961,8 @@ public sealed record MeshData
         Span<Vector4> target,
         CancellationToken cancellationToken)
     {
-        // Stride 32 carries the measured R8G8B8A8_UNORM color at +28..31.
-        // Stride 36 uses those bytes for a second UV pair, so it has no color.
+        // Stride 32 carries R8G8B8A8_UNORM color at +28..31; stride 36 uses those
+        // bytes for a second UV pair.
         for (int index = 0; index < target.Length; index++)
         {
             if ((index & 4095) == 0)

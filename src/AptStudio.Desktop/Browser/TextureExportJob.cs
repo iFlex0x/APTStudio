@@ -24,9 +24,6 @@ internal readonly record struct TextureExportResult(
     TextureExportKind Kind,
     string Path);
 
-/// <summary>
-/// Holds the session lease and linked token through the background export.
-/// </summary>
 internal static class TextureExportJob
 {
     public static Task<TextureExportResult> RunAsync(
@@ -103,7 +100,7 @@ internal static class TextureExportJob
 
                 if (selection.Session.IsDisposed)
                 {
-                    throw new IOException(TextureExportMessages.ClosedSession);
+                    throw new IOException(BrowserMessages.SessionClosed);
                 }
             },
             beforeMove: () =>
@@ -112,7 +109,7 @@ internal static class TextureExportJob
                 if (!selection.Session.TryBeginCommit(out GameSessionCommit? commit)
                     || commit is null)
                 {
-                    throw new IOException(TextureExportMessages.ClosedSession);
+                    throw new IOException(BrowserMessages.SessionClosed);
                 }
 
                 try

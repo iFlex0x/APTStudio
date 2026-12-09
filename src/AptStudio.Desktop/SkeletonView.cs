@@ -295,8 +295,8 @@ internal sealed class SkeletonView : Panel
         base.Dispose(disposing);
     }
 
-    // Control.Font ignores an equal-value assignment, so a same-scale call must keep the installed
-    // font live. Only a reference-installed replacement transfers ownership.
+    // Control.Font ignores an equal-value assignment; only a reference-installed replacement
+    // takes ownership.
     private static void ReplaceControlFont(Control control, ref Font? owned, Font candidate)
     {
         Font? installed = control.Font;
@@ -327,8 +327,8 @@ internal sealed class SkeletonView : Panel
         previous?.Dispose();
     }
 
-    // The grid may replace its style instance when the font is assigned, so the reference check
-    // re-reads the header style instead of reusing the instance written above.
+    // The grid can replace its style instance on assignment, so re-read the header style to
+    // check ownership.
     private void ReplaceGridHeaderFont(Font candidate)
     {
         DataGridViewCellStyle style = _bones.ColumnHeadersDefaultCellStyle;

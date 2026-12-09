@@ -52,12 +52,12 @@ public sealed record SkeletonHead(
         byte storage = header[0x32];
         if (version != 1)
         {
-            throw new InvalidDataException($"{source}: skeleton version {version} is not measured.");
+            throw new InvalidDataException($"{source}: unsupported skeleton version {version}.");
         }
 
         if (storage != 2)
         {
-            throw new InvalidDataException($"{source}: skeleton storage {storage} is not measured.");
+            throw new InvalidDataException($"{source}: unsupported skeleton storage {storage}.");
         }
 
         if (linkSize > MaxLinkSize)

@@ -5,11 +5,6 @@ using AptStudio.Core.Assets;
 
 namespace AptStudio.Desktop.Browser;
 
-/// <summary>
-/// Weak source-revision policy for model reads outside a Core occurrence
-/// resolver. A missing or unusable revision is best-effort; a usable revision
-/// that no longer matches the body is rejected.
-/// </summary>
 internal static class ModelSource
 {
     internal static bool IsCurrent(AssetEntry entry)

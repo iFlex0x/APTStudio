@@ -8,12 +8,7 @@ internal readonly record struct ResultAuthoritySnapshot(
     int Request,
     int Published);
 
-/// <summary>
-/// Separates the view that commands currently address from the result set that is actually on
-/// screen. A new request invalidates published rows before work starts; a pending request cannot
-/// authorize an export even when the requested view has not changed. Sorting advances only the view
-/// and must not discard an in-flight replacement request.
-/// </summary>
+// Commands address a view; exports require the result set currently on screen.
 internal sealed class ExplorerResultAuthority
 {
     private int _view;

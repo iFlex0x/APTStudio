@@ -10,11 +10,6 @@ namespace AptStudio.Core.Meshes;
 
 internal sealed record MeshBodyContent(MeshHead Head, byte[] Payload);
 
-/// <summary>
-/// One decoded mesh body projected for skin preview. Surface projection can
-/// fail independently of geometry projection; the geometry remains available
-/// for vertex-count matching and geometry-only preview.
-/// </summary>
 public sealed record MeshProjection(MeshGeometry Geometry, MeshSurface? Surface);
 
 public static class MeshDecoder
@@ -22,7 +17,7 @@ public static class MeshDecoder
     private const int LinkPrefixSize = 16;
     private const uint MaterialMarker = 8;
 
-    // The sampled maximum includes the leading name; see docs/formats.md.
+    // 64 includes the leading name.
     private const uint MaxMaterialNames = 64;
 
     public static MeshData Read(Stream stream, string bodyArchivePath, DpcEntry row) =>
@@ -56,10 +51,6 @@ public static class MeshDecoder
             cancellationToken);
     }
 
-    /// <summary>
-    /// Reads and projects one mesh body for skin preview. A split surface
-    /// retains the indexed stream sizes for the skin's weight-block checks.
-    /// </summary>
     public static MeshProjection ReadSkinProjection(
         Stream stream,
         string bodyArchivePath,
@@ -98,7 +89,6 @@ public static class MeshDecoder
         catch (Exception ex) when (ex is InvalidDataException or IOException
             or UnauthorizedAccessException or NotSupportedException)
         {
-            // Skin vertex matching can still use geometry when surface metadata fails.
             return new MeshProjection(
                 data.ToGeometry(cancellationToken),
                 null);
@@ -188,8 +178,8 @@ public static class MeshDecoder
         if (head.BodySize > ResourceLimits.MeshBodyBytes)
         {
             throw new InvalidDataException(
-                $"{source}: mesh body {head.BodySize} exceeds the measured "
-                + $"{ResourceLimits.MeshBodyBytes}-byte cap.");
+                $"{source}: mesh body {head.BodySize} exceeds the "
+                + $"{ResourceLimits.MeshBodyBytes}-byte limit.");
         }
 
         long rowEnd = row.BodyOffset + row.CompressedSize;
@@ -203,9 +193,7 @@ public static class MeshDecoder
         return head;
     }
 
-    /// <summary>
-    /// Compares complete link blocks in bounded chunks. Invalid extents stay distinct.
-    /// </summary>
+    // Compares complete link blocks in bounded chunks; invalid extents compare unequal.
     internal static bool LinkBlocksEquivalent(
         Stream leftStream,
         DpcEntry leftRow,

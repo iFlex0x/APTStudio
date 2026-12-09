@@ -126,11 +126,9 @@ internal sealed class PoseScene
             deformer, skeleton, deformer.Deform(null), diagnostics.ToArray());
     }
 
-    // A selected catalog row is exact occurrence authority and is used as-is.
-    // A hash-only request is logical resolution: it groups physical bodies and
-    // refuses ambiguity instead of choosing one. The installed corpus has
-    // thousands of shared animation hashes whose bodies differ, so collapsing
-    // that distinction would silently change which bytes play.
+    // A selected catalog row is an exact occurrence and is used as-is. A hash-only request
+    // groups physical bodies and refuses ambiguity instead of choosing one, because shared
+    // animation hashes can have different bodies.
     internal static AssetEntry ResolveAnimation(
         IReadOnlyList<AssetEntry> assets,
         AssetEntry? selected,
@@ -208,10 +206,6 @@ internal sealed class PoseScene
         return Binding;
     }
 
-    /// <summary>
-    /// Deforms one frame into a reusable buffer. The returned positions change
-    /// on the next call, so callers must apply them before advancing again.
-    /// </summary>
     public SkinPoseBuffer DeformPose(int frame)
     {
         if (Binding is null)

@@ -7,8 +7,6 @@ namespace AptStudio.Cli;
 
 internal static class CliBodies
 {
-    // A request can span readable and unreadable bodies; report the latter
-    // even when the caller can process some occurrences.
     internal static int ReportUnavailableBodies(
         CliContext context,
         IReadOnlyCollection<AssetEntry> entries)

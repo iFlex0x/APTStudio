@@ -8,11 +8,8 @@ namespace AptStudio.Core.Links;
 
 public sealed record SkinSkeletonUse(AssetEntry Row, ulong SkeletonRoot, uint Kind)
 {
-    /// <summary>
-    /// Logical rows whose names match and whose declared spans contain
-    /// <c>0x33 + head.LinkSize</c> bytes. Sorted by archive path (ordinal-ignore-case),
-    /// then input order.
-    /// </summary>
+    // Logical rows whose names match and whose spans contain 0x33 +
+    // head.LinkSize bytes, sorted by archive path then input order.
     public IReadOnlyList<AssetEntry> Occurrences { get; init; } = Array.Empty<AssetEntry>();
 
     public ulong NameHash => Row.NameHash;

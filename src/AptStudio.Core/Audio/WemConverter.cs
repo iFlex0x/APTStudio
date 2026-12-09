@@ -7,19 +7,11 @@ namespace AptStudio.Core.Audio;
 
 public static class WemConverter
 {
-    /// <summary>
-    /// Allocation limit for conversion; the largest sampled WEM was 14,815,555 bytes.
-    /// </summary>
     public const int MaxWemBytes = 16 * 1024 * 1024;
 
     private const int ReadChunkSize = 64 * 1024;
 
-    /// <summary>
-    /// Converts a packed Wwise Vorbis WEM to an Ogg stream. The AoTuV codebook
-    /// covers the shipped game; the default table is the fallback for other
-    /// Wwise builds. The conversion library has no cancellation callback, so the
-    /// token is observed before and after conversion only.
-    /// </summary>
+    // AoTuV covers the shipped game; other Wwise builds fall back to the default table.
     public static byte[] ToOgg(byte[] wem, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(wem);
@@ -32,7 +24,7 @@ public static class WemConverter
         if (wem.Length > MaxWemBytes)
         {
             throw new InvalidDataException(
-                $"WEM is {wem.Length} bytes; the retained limit is {MaxWemBytes} bytes.");
+                $"WEM is {wem.Length} bytes; the limit is {MaxWemBytes} bytes.");
         }
 
         try
@@ -57,9 +49,6 @@ public static class WemConverter
         }
     }
 
-    /// <summary>
-    /// Reads one validated WEM extent, checking cancellation between chunks.
-    /// </summary>
     public static byte[] ReadWem(
         Stream stream,
         long offset,
@@ -90,7 +79,7 @@ public static class WemConverter
         if (size > MaxWemBytes)
         {
             throw new InvalidDataException(
-                $"{source}: WEM size {size} exceeds the {MaxWemBytes}-byte retained limit.");
+                $"{source}: WEM size {size} exceeds the {MaxWemBytes}-byte limit.");
         }
 
         long length = stream.Length;

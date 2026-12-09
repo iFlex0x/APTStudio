@@ -11,21 +11,15 @@ internal sealed record BrowseLocation(
     string Query,
     AssetDisplay Display,
     TextureFilter Filter,
-    ResearchTarget? Target,
+    AssetTarget? Target,
     WorkspaceNavigationState State,
     int? Scroll = null,
     bool Exact = true);
 
-/// <summary>
-/// Owns the back/forward stacks for one explorer view. A new location always starts a new
-/// forward branch, and leaving an entry captures its current state before the destination is
-/// applied. Kept separate from form layout so navigation can be tested without a window.
-/// </summary>
 internal sealed class BrowseHistory
 {
-    // History entries can carry a skin preview owner and its decoded parts. Cap the
-    // retained depth so a long browsing session cannot keep every visited model graph
-    // alive; the current entry and its immediate neighbourhood remain navigable.
+    // Entries can retain a skin preview and its decoded parts; cap the depth so a long
+    // browsing session does not keep every visited model graph alive.
     internal const int MaximumDepth = 32;
 
     private readonly Stack<BrowseLocation> _back = new();

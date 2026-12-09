@@ -42,8 +42,8 @@ public static class AnimationDecoder
         if (head.BodySize > ResourceLimits.AnimationBodyBytes)
         {
             throw new InvalidDataException(
-                $"{source}: animation body {head.BodySize} exceeds the measured "
-                + $"{ResourceLimits.AnimationBodyBytes}-byte cap.");
+                $"{source}: animation body {head.BodySize} exceeds the "
+                + $"{ResourceLimits.AnimationBodyBytes}-byte limit.");
         }
 
         RowExtent.Check(stream, source, row, head.TotalSize);
@@ -56,8 +56,8 @@ public static class AnimationDecoder
         if (head.LinkSize > ResourceLimits.AnimationLinkBytes)
         {
             throw new InvalidDataException(
-                $"{source}: animation link block {head.LinkSize} exceeds the measured "
-                + $"{ResourceLimits.AnimationLinkBytes}-byte cap.");
+                $"{source}: animation link block {head.LinkSize} exceeds the "
+                + $"{ResourceLimits.AnimationLinkBytes}-byte limit.");
         }
 
         byte[] body;

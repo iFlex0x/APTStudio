@@ -42,7 +42,7 @@ internal readonly record struct AssetSearchQuery(
     internal bool CanMatchMaterialCode => !Exact && !Prefixed && Text.Length != 0
         && Text.All(character => char.IsAsciiLetterOrDigit(character) || character == '_');
 
-    internal bool Matches(ResearchAsset asset)
+    internal bool Matches(AssetRow asset)
     {
         if (Exact)
         {
@@ -68,7 +68,7 @@ internal readonly record struct AssetSearchQuery(
             || asset.Audio?.Language.Contains(Text, StringComparison.OrdinalIgnoreCase) == true;
     }
 
-    private static string? ClassName(ResearchAsset asset) => asset.Entry?.ClassName
+    private static string? ClassName(AssetRow asset) => asset.Entry?.ClassName
         ?? (asset.Material is { } material ? AssetClass.Name(material.ClassHash)
             : asset.Skeleton is not null ? AssetClass.Name(SkeletonHead.SkeletonClass) : null);
 

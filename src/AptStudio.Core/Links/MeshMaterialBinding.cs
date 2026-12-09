@@ -5,8 +5,8 @@ namespace AptStudio.Core.Links;
 
 public static class MeshMaterialBinding
 {
-    // A packet signature is a material family, not an identity. The declared
-    // mesh link names are the identity; packets only supply per-draw order.
+    // A packet signature is a material family, not an identity; the declared mesh
+    // link names are the identity and packets only supply per-draw order.
     internal static IReadOnlyList<ulong>? Order(
         IReadOnlyList<ulong> names,
         IReadOnlyDictionary<ulong, ulong> signatures,
@@ -67,9 +67,8 @@ public static class MeshMaterialBinding
             used.Add(name);
         }
 
-        // Split meshes have measured repeated names (AD76 resolves F588 twice).
-        // Non-split repeats are not established by the corpus, so the count
-        // check above keeps them unresolved.
+        // Split meshes can repeat names (AD76 resolves F588 twice); non-split
+        // repeats stay unresolved.
         return used.Count == names.Count ? ordered : null;
     }
 

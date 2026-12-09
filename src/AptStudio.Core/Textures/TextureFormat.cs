@@ -44,8 +44,6 @@ public sealed record TextureFormat(byte Key, TextureFamily Family, TextureCodec 
 
 public static class TextureFormats
 {
-    // Size versus dimensions identifies a storage family. Codec assignments
-    // require separate evidence; see docs/formats.md.
     public static TextureFormat FromKey(ushort rawKey)
     {
         byte key = (byte)(rawKey & 0xFF);

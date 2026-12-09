@@ -11,17 +11,15 @@ using AptStudio.Desktop.Browser;
 
 namespace AptStudio.Desktop;
 
-// Diagnostic capture contract: 0 only after the PNG commits, 1 for invalid
-// arguments, a preflight refusal or a requested bone/animation that cannot drive
-// the loaded pose, and 2 for an operational load or save failure. The image and
-// its .log sidecar share OutputDestination; a successful image never owns or
-// rewrites an unrelated pre-existing sidecar.
+// Exit codes: 0 only after the PNG commits, 1 for invalid arguments or a requested
+// bone/animation that cannot drive the loaded pose, and 2 for an operational load or
+// save failure. A successful image never rewrites an unrelated existing .log sidecar.
 internal static class PoseScreenshotMode
 {
     private const string DefaultOutput = "pose.png";
 
     internal static string AnimatedPoseWarning(ulong clip) =>
-        $"animation 0x{clip:X16}: pose application is unverified; the captured pose is diagnostic.";
+        $"animation 0x{clip:X16}: pose application may differ from the game; check the captured pose.";
 
     public static int Run(string[] args)
     {
@@ -184,9 +182,8 @@ internal static class PoseScreenshotMode
             }
         }
 
-        // These bounds are the same ones PoseView exposes for a manual pose. Rejecting
-        // them here keeps an invalid diagnostic request at exit 1 instead of letting a
-        // decimal cast or NumericUpDown assignment fail later as an operational error.
+        // These bounds match the manual pose controls, so an invalid request fails
+        // here at exit 1 rather than later as an operational error.
         if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z))
         {
             argumentError ??= "Angles must be finite.";
@@ -208,7 +205,7 @@ internal static class PoseScreenshotMode
             return 1;
         }
 
-        // The log lives beside the output, so nothing may be written before this check.
+        // The log lives beside the output; nothing may be written before this check.
         string? outputDirectory = Path.GetDirectoryName(output);
         if (outputDirectory is null)
         {
@@ -217,10 +214,8 @@ internal static class PoseScreenshotMode
             return 1;
         }
 
-        // Create is the single image/log gate; it touches no disk. A final image
-        // link into the game is refused here instead of being replaced. The log
-        // destination is optional: a refused sidecar falls back to stderr and
-        // does not block an otherwise valid image.
+        // Create validates without touching disk; a final image link into the game is
+        // refused here. A refused log sidecar falls back to stderr.
         OutputDestination image;
         try
         {
@@ -295,7 +290,7 @@ internal static class PoseScreenshotMode
             }
 
             // An available occurrence is usable, but unavailable duplicate
-            // occurrences are still reported on stderr without writing an error log.
+            // occurrences are still reported on stderr.
             foreach (string bodyError in bodyErrors)
             {
                 Console.Error.WriteLine(bodyError);
@@ -373,8 +368,8 @@ internal static class PoseScreenshotMode
                     }
                 }
 
-                // A successful skin load does not confirm the clip was applied.
-                // Apply it synchronously before capturing the pose.
+                // Apply the clip synchronously before capturing; a successful skin
+                // load does not confirm it.
                 if (animation is ulong clip)
                 {
                     if (!view.AnimationForShot(clip, frame))
@@ -421,7 +416,7 @@ internal static class PoseScreenshotMode
         PublishScreenshot(stream.ToArray(), image);
     }
 
-    // Successful captures do not own the log sidecar. Leave an existing log alone.
+    // A successful capture never writes the log sidecar.
     internal static void PublishScreenshot(
         byte[] png,
         OutputDestination image)

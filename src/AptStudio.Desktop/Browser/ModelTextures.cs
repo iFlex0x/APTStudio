@@ -65,17 +65,15 @@ internal sealed class ModelTextures
 {
     private const int PreviewDimension = 512;
 
-    // A measured 74-part skin uses about 25 distinct 512 mips. The 32 MiB cap
-    // covers that scale; each retained image uses at most 1 MiB after downscaling.
     internal const long ResidentLimit = 32L * 1024 * 1024;
 
     // Largest source mip decoded when no stored mip is at or below 512. The
-    // RGBA allocation stays at or below 16 MiB; the retained preview is then
-    // downscaled to PreviewDimension.
+    // RGBA allocation stays at or below 16 MiB; the preview is then downscaled
+    // to PreviewDimension.
     private const long PreviewSourceBytes = 16L * 1024 * 1024;
 
     // LZ4 decoding materializes the full decompressed body plus a stored block.
-    // 16 MiB keeps transient decode memory in the same order as retained images.
+    // 16 MiB keeps transient decode memory in the same range as preview images.
     internal const long DecodeBodyLimit = 16L * 1024 * 1024;
 
     private static long _nextCatalogToken;
@@ -157,10 +155,9 @@ internal sealed class ModelTextures
         return result;
     }
 
-    // Cached pixels may only be served when every bitmap that contributed to
-    // them has a captured revision that still matches. A null revision is
-    // best-effort for a first read but never authorizes reuse; otherwise a
-    // same-path replacement could keep showing the old image.
+    // Cached pixels are served only while every contributing bitmap still matches its captured
+    // revision. A null revision is best-effort for a first read but never authorizes reuse;
+    // otherwise a same-path replacement could keep showing the old image.
     private static bool IsReusable(ModelTextureSet set)
     {
         HashSet<(string Path, long Length, long Ticks)> checkedBodies = new();
@@ -319,9 +316,8 @@ internal sealed class ModelTextures
                 return mip;
             }
 
-            // Some installed textures are a single 1024/2048 mip. Decode the
-            // smallest source that fits the bounded preview allocation and
-            // downscale it instead of reporting a decodable key as unsupported.
+            // A single larger mip is decoded when it fits the bounded preview allocation and
+            // downscaled, instead of reporting a decodable texture as unsupported.
             long bytes = (long)width * height * 4;
             if (bytes <= PreviewSourceBytes && bytes < fallbackBytes)
             {
@@ -335,8 +331,8 @@ internal sealed class ModelTextures
 
     private static ModelDependencyRequest? CreateRequest(ModelSurfaceContext context)
     {
-        // The opened mesh extent and the catalog row must describe one body
-        // before the surface is allowed to select dependencies.
+        // The opened mesh extent and the catalog row must describe one body before the surface
+        // selects dependencies.
         if (context.MeshBodyOffset != context.MeshRow.BodyOffset)
         {
             return null;
@@ -376,10 +372,9 @@ internal sealed class ModelTextures
             skinPart);
     }
 
-    // Resident pixels belong to the physical bitmap body, not to a logical
-    // catalog row. Two archives can reference the same body with different
-    // owning/archive names; sharing must ignore those while still matching the
-    // extent, captured revision and parsed header that describe the bytes.
+    // Resident pixels belong to the physical bitmap body, not to a logical catalog row. Two
+    // archives can reference the same body under different names, so sharing ignores those while
+    // still matching extent, revision and parsed header.
     internal static string BitmapBodyKey(AssetEntry entry)
     {
         string body = BodyKey.TryCreate(
@@ -522,8 +517,7 @@ internal sealed class ModelTextures
                     neutralDraws.Add(draw.DrawIndex);
                     diagnostics.Add(
                         $"draw {draw.DrawIndex} material 0x{draw.MaterialName:X16} "
-                        + "uses the verified neutral white bitmap; no established "
-                        + "tint is applied.");
+                        + "uses the neutral white bitmap; no tint is applied.");
                 }
             }
 
@@ -545,7 +539,7 @@ internal sealed class ModelTextures
             if (entry is null)
             {
                 diagnostics.Add(
-                    $"texture 0x{textureHash ?? 0:X16} has no selected bitmap occurrence.");
+                    $"texture 0x{textureHash ?? 0:X16} has no selected bitmap copy.");
                 return null;
             }
 
@@ -566,8 +560,8 @@ internal sealed class ModelTextures
                         || group.Candidates.Count == 0))
             {
                 diagnostics.Add(
-                    $"texture 0x{hash:X16} has no complete candidate set for preview "
-                    + "equivalence.");
+                    $"texture 0x{hash:X16} has no complete set of matching copies for preview "
+                    + "comparison.");
                 return null;
             }
 
@@ -599,7 +593,7 @@ internal sealed class ModelTextures
                     catch (Exception ex) when (IsDataError(ex))
                     {
                         diagnostics.Add(
-                            $"texture 0x{hash:X16} candidates could not be compared: "
+                            $"texture 0x{hash:X16} matching copies could not be compared: "
                             + ex.Message);
                         return null;
                     }
@@ -664,9 +658,8 @@ internal sealed class ModelTextures
                 return false;
             }
 
-            // This dictionary is a memo for the current ResolveAll operation,
-            // not a published cache. Cross-call reuse is governed by
-            // IsReusable and requires a verified revision.
+            // Memo for the current ResolveAll operation, not a published cache. Cross-call reuse
+            // requires current revisions.
             string key = BitmapBodyKey(entry);
             if (_resident.TryGetValue(key, out DecodedTexture? cached))
             {

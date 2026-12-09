@@ -17,21 +17,12 @@ internal enum PlaybackStep
     Stopped,
 }
 
-/// <summary>
-/// Playback request state shared by the animation inspector and its large preview.
-/// It owns the monotonic clock, the 33 ms UI timer, and the play/seek/stop decisions;
-/// <see cref="PosePreview"/> owns the displayed frame and the host keeps the buttons,
-/// labels and enabled state. Duration stays a callback because the inspector falls
-/// back to decoded metadata before the clip is bound.
-/// </summary>
 internal sealed class AnimationPlayback : IDisposable
 {
     public const int TimerIntervalMilliseconds = 33;
 
-    // Pose application is unverified and still produces distorted skinned geometry.
-    // Ordinary UI playback is therefore inert even if a button state or a programmatic
-    // caller bypasses the disabled controls. The explicit diagnostic CLI screenshot
-    // path does not use this class.
+    // Animated deformation is not supported: playback stays inert even if a disabled
+    // control or a programmatic caller tries to start it.
     private static readonly bool PoseApplicationEnabled = false;
 
     private readonly PosePreview _preview;
@@ -60,11 +51,6 @@ internal sealed class AnimationPlayback : IDisposable
 
     public bool IsPlaying => _playing;
 
-    /// <summary>
-    /// Starts, resumes or pauses playback. Frame 0 is applied first when the
-    /// preview is on the bind pose or at the last frame. <see cref="PlaybackToggle.Failed"/>
-    /// means the preview rejected that frame and the caller must render its stopped state.
-    /// </summary>
     public PlaybackToggle Toggle()
     {
         if (!PoseApplicationEnabled || !_preview.HasPose || _preview.FrameCount <= 1)
@@ -106,10 +92,6 @@ internal sealed class AnimationPlayback : IDisposable
         return PlaybackToggle.Changed;
     }
 
-    /// <summary>
-    /// Samples one timer tick. <see cref="PlaybackStep.Stopped"/> means the
-    /// preview rejected the sampled frame and playback has been halted.
-    /// </summary>
     public PlaybackStep Advance()
     {
         if (!PoseApplicationEnabled || !_playing || _preview.FrameCount <= 1)
@@ -138,10 +120,6 @@ internal sealed class AnimationPlayback : IDisposable
         return PlaybackStep.Updated;
     }
 
-    /// <summary>
-    /// Stops playback and applies an explicit frame. Returns false when the pose
-    /// rejected the frame; the caller then renders its stopped presentation.
-    /// </summary>
     public bool Seek(int frame)
     {
         if (!PoseApplicationEnabled)

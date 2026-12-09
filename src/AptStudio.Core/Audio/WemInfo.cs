@@ -25,12 +25,8 @@ public sealed record WemInfo(
         _ => $"0x{FormatTag:X4}",
     };
 
-    /// <summary>
-    /// Reads the header of a WEM. Returns null when the body is not a RIFF
-    /// wave, which happens for the plugin objects in SHARED_MEDIA.
-    /// The caller's extent is authoritative: the RIFF size field may be stale
-    /// (the music packs carry oversized values) and is not validated.
-    /// </summary>
+    // Returns null for non-RIFF bodies, such as the plugin objects in SHARED_MEDIA.
+    // The RIFF size field is not validated: the music packs carry oversized values.
     public static WemInfo? TryRead(
         Stream stream,
         long offset,
@@ -70,8 +66,6 @@ public sealed record WemInfo(
         string? cue = null;
         byte[] chunk = new byte[8];
 
-        // Each iteration advances at least eight bytes, so the walk is bounded
-        // by the caller extent rather than an arbitrary chunk count.
         while (end - at >= 8)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -122,7 +116,7 @@ public sealed record WemInfo(
 
         if (!foundFormat)
         {
-            throw new InvalidDataException($"{source}: no measured fmt chunk.");
+            throw new InvalidDataException($"{source}: no fmt chunk.");
         }
 
         if (formatTag == 0)
@@ -175,7 +169,7 @@ public sealed record WemInfo(
                     .GetString(list, at + 12, (int)length - 4)
                     .Split('\0')[0]
                     .Trim();
-                // VO files carry a "v1.5" label that names the exporter, not the clip.
+                // VO files carry a "v1.5" exporter label, not a clip name.
                 if (text.Length > 0 && !(text[0] == 'v' && text.Contains('.') && text[1..].All(c => char.IsAsciiDigit(c) || c == '.')))
                 {
                     return text;

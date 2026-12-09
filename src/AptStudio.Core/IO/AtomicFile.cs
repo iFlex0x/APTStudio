@@ -5,44 +5,17 @@ using System.Runtime.ExceptionServices;
 
 namespace AptStudio.Core.IO;
 
-/// <summary>
-/// Publishes bytes by writing them to a temp file in the destination directory
-/// and moving that file over the destination. On a same-volume destination, a
-/// reader sees either the old file or the complete new file, never a partially
-/// written one. The bytes are flushed to the stream but not to stable storage,
-/// so crash durability is left to the file system.
-/// </summary>
-/// <remarks>
-/// <see cref="WriteAllBytes"/> and <see cref="Write"/> share this path; the
-/// stream overload invokes a caller callback with the exclusively opened temp
-/// stream. The callback must not dispose that stream. A callback exception is
-/// the primary failure: the owned temp is deleted, any existing target is left
-/// unchanged, and cleanup failures are recorded on the primary exception.
-/// The temp file is created with <see cref="FileMode.CreateNew"/> and
-/// <see cref="FileShare.None"/> and is deleted only if this operation created
-/// it. Cleanup deletes by pathname and assumes the trusted output directory was
-/// not modified by another process after the temp was closed; a hostile temp
-/// replacement is not detected. The final cancellation check is cooperative: a
-/// token canceled after the check but before or during the move can still
-/// publish, because a completed move cannot be rolled back. An optional
-/// <c>beforeMove</c> callback runs after that final check and immediately before
-/// the move; it returns an authority that is released after the move attempt or
-/// failure. Once the authority is granted, cancellation cannot revoke the move.
-/// The callback and its authority are release code: they must not throw after
-/// granting, because the move may already be committed. If releasing the
-/// authority still fails after a successful move, the file remains committed and
-/// the cleanup fault is surfaced with <c>AtomicFileCommitted</c> set in its
-/// <see cref="Exception.Data"/>; with a primary failure it is attached as
-/// <c>AtomicFileCleanup</c> instead.
-/// </remarks>
+// Atomic publish: write and flush a temp file in the destination directory, then move
+// it into place. The stream callback must not dispose the stream; a beforeMove permit
+// cannot be revoked once granted.
 public static class AtomicFile
 {
     private const int MaxTempAttempts = 8;
     internal const string CleanupFailureKey = "AtomicFileCleanup";
     internal const string CommittedKey = "AtomicFileCommitted";
 
-    // Windows ERROR_FILE_EXISTS and ERROR_ALREADY_EXISTS as HRESULTs. File.Move
-    // with overwrite:false surfaces one of these when the target already exists.
+    // File.Move with overwrite:false surfaces these Windows HRESULTs when the
+    // target already exists.
     private const int ErrorFileExists = unchecked((int)0x80070050);
     private const int ErrorAlreadyExists = unchecked((int)0x800700B7);
 
@@ -117,7 +90,7 @@ public static class AtomicFile
         string directory = Path.GetDirectoryName(fullPath)
             ?? throw new ArgumentException("Output path has no folder.", nameof(path));
 
-        // Refuse before creating a directory or temp file. The callback runs
+        // Refuse before creating a directory or temp file; the callback runs
         // again after the write to catch a destination that changed meanwhile.
         cancellationToken.ThrowIfCancellationRequested();
         preCommit?.Invoke();
@@ -145,16 +118,14 @@ public static class AtomicFile
             cancellationToken.ThrowIfCancellationRequested();
 
             // The authority is granted after the final cancellation check and
-            // immediately before the move. Once granted, cancellation cannot
-            // revoke the move; a refusal throws and the temp is cleaned up. A
-            // provided callback that returns no authority is a programming error.
+            // cannot be revoked by cancellation; returning none is a programming
+            // error.
             authority = beforeMove is null
                 ? null
                 : beforeMove() ?? throw new InvalidOperationException(
-                    "The commit authority callback returned no authority.");
+                    "The beforeMove callback returned no disposable.");
 
-            // Move is the commit point. With overwrite:false, the same-directory
-            // rename fails when the target already exists, so a racing writer
+            // Move is the commit point; with overwrite:false a racing writer
             // cannot be clobbered by a pre-check.
             committing = true;
             operations.Move(tempPath, fullPath, overwrite);
@@ -168,8 +139,8 @@ public static class AtomicFile
                 TryDeleteOwned(tempPath, operations, ex);
             }
 
-            // Release before wrapping a collision so the collision can carry
-            // the cleanup diagnostic. A failure-path release never replaces the
+            // Release before wrapping a collision so the collision can carry the
+            // cleanup diagnostic; a failure-path release never replaces the
             // primary exception.
             if (authority is not null)
             {
@@ -201,10 +172,9 @@ public static class AtomicFile
         }
     }
 
-    // A committed output must stay committed even if releasing its authority
-    // fails. With no primary failure the cleanup fault is surfaced with a marker
-    // that the move already happened; with a primary failure it is attached as
-    // secondary data so the original exception and outcome are preserved.
+    // A committed output stays committed even if releasing its authority fails;
+    // the cleanup fault is surfaced with CommittedKey set, or attached to the
+    // primary failure.
     private static void ReleaseAuthority(IDisposable authority, Exception? primary)
     {
         try
@@ -234,7 +204,7 @@ public static class AtomicFile
         for (int attempt = 0; attempt < MaxTempAttempts; attempt++)
         {
             // A temp name that inherits a long target name breaks Windows'
-            // 255-char component cap. Production uses a short GUID name.
+            // 255-char component cap.
             string name = tempNameFactory is null
                 ? $".apts-{Guid.NewGuid():N}.tmp"
                 : tempNameFactory(attempt);
@@ -256,8 +226,8 @@ public static class AtomicFile
             }
             catch (IOException ex) when (IsAlreadyExists(ex))
             {
-                // The candidate belongs to someone else. Never open, truncate or
-                // delete it; try the next name.
+                // The candidate belongs to someone else; never open, truncate or
+                // delete it, try the next name.
                 lastCollision = ex;
             }
         }
@@ -288,7 +258,6 @@ public static class AtomicFile
             ExceptionDispatchInfo.Capture(writeFailure).Throw();
         }
 
-        // A failure here is the primary failure, not cleanup, and is surfaced.
         stream.Dispose();
     }
 
@@ -315,7 +284,7 @@ public static class AtomicFile
         try
         {
             // The temp is ours by construction; deleting without an existence
-            // check also removes a candidate that another process already
+            // check also covers a candidate that another process already
             // removed. A cleanup failure is recorded on the primary exception
             // instead of replacing it.
             operations.DeleteFile(path);

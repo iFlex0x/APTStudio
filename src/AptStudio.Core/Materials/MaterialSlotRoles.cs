@@ -6,7 +6,6 @@ namespace AptStudio.Core.Materials;
 public sealed record MaterialSlotRole(string Authoring, string Binding);
 
 // Slot names follow the game's material slot table; parsing uses the index only.
-// Bits 58..63 of the stored mask are preserved as reserved/unknown.
 public static class MaterialSlotRoles
 {
     public const int Count = 58;

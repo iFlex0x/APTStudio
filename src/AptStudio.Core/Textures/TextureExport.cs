@@ -10,8 +10,8 @@ namespace AptStudio.Core.Textures;
 
 public static class TextureExport
 {
-    // The header and extent are checked on the open stream. Commit rechecks only
-    // the path revision, which cannot detect a replacement preserving length and timestamp.
+    // Header and extent are checked on the open stream; the commit recheck cannot
+    // detect a replacement that preserves length and timestamp.
     public static DecodedTexture ExportPng(TextureEntry texture, OutputDestination destination)
     {
         ArgumentNullException.ThrowIfNull(texture);
@@ -25,8 +25,7 @@ public static class TextureExport
     public static void WritePng(TextureEntry texture, OutputDestination destination) =>
         WritePng(texture, destination, beforeCommit: null);
 
-    // Hold the decode lease through encoding to bound overlapping image buffers.
-    // beforeMove grants the caller's publication permit after the final source check.
+    // The lease is held through encoding; beforeMove runs after the final source check.
     public static void WritePng(
         TextureEntry texture,
         OutputDestination destination,
@@ -154,8 +153,6 @@ public static class TextureExport
         }
         catch (Exception primary)
         {
-            // Decode failure and close failure are separate faults. The decoder
-            // exception must remain primary even when a close also throws.
             if (!IsClosed(stream))
             {
                 DisposePreservingPrimary(stream, primary);
@@ -240,8 +237,7 @@ public static class TextureExport
     {
         if (texture.Revision is not { } captured)
         {
-            // A null revision is unavailable detection. The export still reads the
-            // bytes that are open now, but it makes no identity claim about them.
+            // A null revision means no identity check; the open bytes are used as-is.
             return;
         }
 

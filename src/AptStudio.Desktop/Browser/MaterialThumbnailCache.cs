@@ -7,12 +7,6 @@ using AptStudio.Core.Materials;
 
 namespace AptStudio.Desktop.Browser;
 
-/// <summary>
-/// Lazy material thumbnails. Only rows currently in the viewport are queued;
-/// the producer reads one material body, resolves its preferred texture and
-/// decodes one bounded thumbnail. A material whose texture is ambiguous or
-/// unavailable publishes no bitmap so the placeholder preserves that state.
-/// </summary>
 internal sealed class MaterialThumbnailCache : IDisposable
 {
     private const int ThumbnailSize = 32;

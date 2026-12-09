@@ -23,11 +23,7 @@ public static class SkeletonScanner
     private const int ChunkSize = 8 * 1024 * 1024;
     private const int Overlap = 7;
 
-    // Measured on 2026-12-01 across 314 installed DPC archives: 1,678 total
-    // hits and a maximum of 353 per archive. 131,072 keeps 371x headroom and
-    // bounds the hit list plus its cache envelope. This is a resource policy,
-    // not a format limit. SkeletonCache applies the same per-family count limit
-    // before allocating a cached row list.
+    // Bounds the hit list and its cache envelope; a resource policy, not a format limit.
     internal const int MaxHits = 131_072;
     private static readonly byte[] Magic =
         [0xAC, 0x51, 0x66, 0xBA, 0x8C, 0x96, 0x9F, 0xE7];
@@ -95,7 +91,6 @@ public static class SkeletonScanner
         Span<byte> header = stackalloc byte[SkeletonHead.HeaderSize];
         while (start < size)
         {
-            // Cancel inside a dense chunk, not only between 8 MiB reads.
             cancellationToken.ThrowIfCancellationRequested();
             int found = buffer.AsSpan(start, size - start).IndexOf(Magic);
             if (found < 0)

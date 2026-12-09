@@ -10,7 +10,6 @@ using AptStudio.Core.Textures;
 
 namespace AptStudio.Core.Links;
 
-/// <summary>Indexes code references from material slots, mesh headers and cataloged skin links.</summary>
 public sealed class MaterialCodeIndex
 {
     private MaterialCodeIndex(
@@ -42,8 +41,8 @@ public sealed class MaterialCodeIndex
             return new MaterialCodeIndex(codes, failures);
         }
 
-        // A reference identifies a material hash. A known code can be attributed
-        // if all copies in the applicable archive (or global fallback) agree.
+        // A reference names a material hash; a code is used only when every
+        // applicable copy agrees.
         var materialByName = catalog.Entries.GroupBy(entry => entry.NameHash)
             .ToDictionary(group => group.Key, group => new MaterialCodes(
                 Agree(group.Select(entry => textures.Codes.GetValueOrDefault(entry))),
@@ -82,8 +81,8 @@ public sealed class MaterialCodeIndex
                     continue;
                 }
 
-                // Skin links are hash-only. Require common references when
-                // there are multiple physical or logical copies of the mesh.
+                // Skin links are hash-only, so multiple mesh copies require
+                // common references.
                 HashSet<ulong> common = new(initial);
                 foreach (AssetEntry copy in copies.Skip(1))
                 {

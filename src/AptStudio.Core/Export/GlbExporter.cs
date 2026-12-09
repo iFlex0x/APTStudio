@@ -23,9 +23,7 @@ public enum ModelExportMode
 
 public sealed record ModelExportProgress(string Phase, int Completed, int Total);
 
-/// <summary>
-/// An unresolved binding writes a neutral fallback and marks the export incomplete.
-/// </summary>
+// An unresolved binding writes a neutral fallback and marks the export incomplete.
 public sealed record GlbMaterial(
     string Name,
     byte[]? BaseColorPng = null,
@@ -46,11 +44,8 @@ public sealed record GlbMaterial(
     float? AlphaCutoff = null,
     bool Omit = false);
 
-/// <summary>
-/// Materials are indexed by draw, with a neutral fallback for missing entries.
-/// OmittedDraws suppresses individual draw indices before material lookup.
-/// Vertex colors are preserved as a custom attribute.
-/// </summary>
+// Materials are indexed by draw, with a neutral fallback for missing entries;
+// OmittedDraws suppresses draw indices before material lookup.
 public sealed record GlbPart(
     string Name,
     MeshSurface Surface,
@@ -59,9 +54,7 @@ public sealed record GlbPart(
     IReadOnlyList<Vector4>? VertexColors = null,
     IReadOnlySet<int>? OmittedDraws = null);
 
-/// <summary>
-/// glTF joint indices follow skeleton bone order.
-/// </summary>
+// glTF joint indices follow skeleton bone order.
 public sealed record GlbSkeleton(
     string Name,
     IReadOnlyList<SkeletonBone> Bones,
@@ -93,10 +86,6 @@ public static class GlbExporter
     private const int ArrayBuffer = 34962;
     private const int ElementArrayBuffer = 34963;
 
-    /// <summary>
-    /// Static modes ignore skin data. Rigged modes require a skeleton and weights.
-    /// Invalid geometry or missing rig data fails before publication.
-    /// </summary>
     public static GlbExportResult Write(
         IReadOnlyList<GlbPart> parts,
         GlbSkeleton? skeleton,
@@ -117,7 +106,7 @@ public static class GlbExporter
         if (rigged && skeleton is null)
         {
             throw new InvalidDataException(
-                "Rigged export requires an authoritative skeleton; static export was not requested.");
+                "Rigged export requires a skeleton; static export was not requested.");
         }
 
         if (rigged)
@@ -464,7 +453,8 @@ public static class GlbExporter
                     }
                 }
 
-                // Game faces wind clockwise relative to stored normals; glTF uses counter-clockwise winding.
+                // Game faces wind clockwise relative to stored normals; glTF
+                // expects counter-clockwise winding.
                 for (int triangle = 0; triangle + 2 < source.Length; triangle += 3)
                 {
                     (source[triangle + 1], source[triangle + 2]) =
@@ -1014,7 +1004,7 @@ public static class GlbExporter
         }
     }
 
-    // Names are descriptive labels; compare every exported input and texture byte.
+    // Names are labels only; compare every exported input and texture byte.
     internal static bool MaterialContentEquals(GlbMaterial left, GlbMaterial right) =>
         string.Equals(MaterialKey(left), MaterialKey(right), StringComparison.Ordinal);
 
@@ -1194,8 +1184,8 @@ public static class GlbExporter
     private static byte Byte(float value) =>
         (byte)Math.Clamp((int)MathF.Round(value * 255f), 0, 255);
 
-    // The packed fourth byte has no established handedness convention.
-    // glTF expects the signed bitangent handedness in w.
+    // The packed fourth byte has no known handedness; glTF expects the signed
+    // bitangent handedness in w.
     private static Vector4[]? BuildTangents(MeshSurface surface)
     {
         Vector3[] positions = surface.Geometry.Positions.ToArray();
@@ -1354,7 +1344,8 @@ public static class GlbExporter
             && MathF.Abs(matrix.M44 - 1f) <= tolerance;
     }
 
-    // Float composition can drift from 1; glTF requires an exactly affine last column.
+    // glTF requires an exactly affine last column, but float composition can
+    // drift from 1.
     private static float[] AffineValues(Matrix4x4 matrix) =>
     [
         matrix.M11, matrix.M12, matrix.M13, 0f,

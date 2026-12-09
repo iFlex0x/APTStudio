@@ -7,9 +7,6 @@ namespace AptStudio.Desktop;
 
 internal static class ExportNames
 {
-    // Every candidate costs a used-set lookup and a disk existence check. The
-    // cap keeps one naming operation bounded in a folder that already holds a
-    // long run of matching names; ordinary batches need a handful of probes.
     internal const int MaxCandidates = 10_000;
 
     public static string Unique(string folder, string archivePath, ulong nameHash, ISet<string> used) =>
@@ -37,7 +34,7 @@ internal static class ExportNames
         }
 
         throw new IOException(
-            $"Could not find a free export name in '{folder}' after scanning " +
-            $"{MaxCandidates.ToString("N0", CultureInfo.InvariantCulture)} candidates.");
+            $"Could not find a free export name in '{folder}' after " +
+            $"{MaxCandidates.ToString("N0", CultureInfo.InvariantCulture)} attempts.");
     }
 }

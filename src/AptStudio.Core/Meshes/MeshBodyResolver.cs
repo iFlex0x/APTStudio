@@ -6,12 +6,6 @@ using AptStudio.Core.Containers;
 
 namespace AptStudio.Core.Meshes;
 
-/// <summary>
-/// Resolves one mesh name hash to a physical body. Byte-identical copies are
-/// equivalent; a corrupt candidate is skipped only when another candidate
-/// decodes; multiple decodable differing bodies are ambiguous. No catalog
-/// ordering is used as a preference.
-/// </summary>
 public sealed class MeshBodyResolver
 {
     private readonly BodyOccurrenceIndex _index;
@@ -51,9 +45,7 @@ public sealed class MeshBodyResolver
             CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            // Flags, decompressed size and U2/U3 are not consumed by MeshDecoder.
-            // The decoded header, link block and payload below are the complete
-            // mesh content the supported operations use.
+            // Flags, decompressed size and U2/U3 are not used by MeshDecoder.
             if (left.NameHash != right.NameHash
                 || left.ClassHash != right.ClassHash
                 || left.LinkHash != right.LinkHash)
@@ -61,9 +53,6 @@ public sealed class MeshBodyResolver
                 return false;
             }
 
-            // The stored bytes are the exact body content in this comparison.
-            // Most duplicate occurrences are byte-identical; compare them
-            // without retaining a decoded payload for every candidate.
             if (BodyContent.RowsEquivalent(left, right, token))
             {
                 return true;

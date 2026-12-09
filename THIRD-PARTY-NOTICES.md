@@ -52,7 +52,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | [CommunityToolkit.HighPerformance](https://github.com/CommunityToolkit/dotnet) 8.4.0 | Dependency of BCnEncoder.Net | Copyright (c) .NET Foundation and Contributors. All rights reserved. (package `License.md` and `.nuspec`) |
 | [K4os.Compression.LZ4](https://github.com/MiloszKrajewski/K4os.Compression.LZ4) 1.3.8 | LZ4 decompression | Copyright (c) 2017 Milosz Krajewski ([LICENSE](https://github.com/MiloszKrajewski/K4os.Compression.LZ4/blob/f5a25b7d72e2e41550fe20662597169ff11c3b60/LICENSE)) |
 | [NVorbis](https://github.com/NVorbis/NVorbis) 0.10.5 | Ogg Vorbis decoding in Desktop; also a Ww2Ogg.Core dependency | Copyright (c) 2020 Andrew Ward (package `LICENSE`) |
-| [bff](docs/references.md#dpc-container-comparison) | DPC format reference only. No bff source code is included or adapted. | Copyright (c) 2023 widberg ([LICENSE](https://github.com/widberg/bff/blob/27d1a4e4521365b5ff2f62ed0eb8c2ecbeb57f63/LICENSE)) |
+| [bff](docs/references.md#dpc-container) | DPC format reference only. No bff source code is included or adapted. | Copyright (c) 2023 widberg ([LICENSE](https://github.com/widberg/bff/blob/27d1a4e4521365b5ff2f62ed0eb8c2ecbeb57f63/LICENSE)) |
 
 Retain `License.md` and `ThirdPartyNotices.txt` from the
 CommunityToolkit.HighPerformance package when redistributing the assembly.

@@ -72,9 +72,6 @@ public sealed class DpcArchive
         return Open(stream, fullPath, cancellationToken);
     }
 
-    // The caller owns the stream and can use the same handle for the row map and
-    // body reads. This binds catalog metadata to the body evidence that was
-    // opened together instead of observing the file twice.
     internal static DpcArchive Open(
         FileStream stream,
         string path,
@@ -167,8 +164,6 @@ public sealed class DpcArchive
 
     private static long GetAggregateRowBudget(long length)
     {
-        // A file cannot hold more primary or secondary rows than fit at their table
-        // strides. The sum is deliberately loose, but it is derived from the file layout.
         return length / NormalEntrySize + length / SecondaryEntrySize;
     }
 

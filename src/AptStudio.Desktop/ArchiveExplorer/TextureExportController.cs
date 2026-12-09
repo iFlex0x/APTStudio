@@ -162,7 +162,8 @@ internal sealed class TextureExportController : ExportCommandController
             }
 
             ReportStatus($"Exporting {entries.Count:N0} textures…");
-            // Post progress to the UI thread; queued reports must not replace the final status.
+            // Progress posts arrive on the UI thread; queued reports must not replace the
+            // final status.
             bool finished = false;
             Progress<int> progress = new(count =>
             {
@@ -199,8 +200,7 @@ internal sealed class TextureExportController : ExportCommandController
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             // Never leave "Exporting…" as the last visible status for an unexpected
-            // controller failure. Expected per-item failures are already counted by
-            // TextureBatchExport and do not reach this catch.
+            // controller failure; per-item failures are already counted.
             ReportStatus($"Texture export failed: {error.Message}");
             AsyncFaults.Report(error, "texture batch export");
         }

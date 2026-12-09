@@ -5,13 +5,6 @@ using AptStudio.Core.Textures;
 
 namespace AptStudio.Core.Assets;
 
-/// <summary>
-/// One archive-discovery policy for every whole-game catalog: enumerate
-/// <c>*.DPC</c> under the profile's asset roots, skip reparse-point
-/// subdirectories with a typed diagnostic, and report missing required roots as
-/// unavailable. Optional roots that disappeared after game detection are not
-/// failures.
-/// </summary>
 public static class AssetFileEnumeration
 {
     private const string ArchivePattern = "*.DPC";
@@ -58,9 +51,8 @@ public static class AssetFileEnumeration
                 && requiredRoots.Contains(root, StringComparer.OrdinalIgnoreCase);
             if (!Directory.Exists(rootPath))
             {
-                // Required roots were present at detection, so a later absence
-                // makes the inventory incomplete. Optional roots are allowed to
-                // disappear without turning a valid listing into a failure.
+                // A required root was present at detection, so a later absence
+                // leaves the inventory incomplete.
                 if (requiredRoot)
                 {
                     ReportMissingRoot(rootPath);
@@ -79,10 +71,8 @@ public static class AssetFileEnumeration
                     directory, rootPath, StringComparison.OrdinalIgnoreCase);
                 cancellationToken.ThrowIfCancellationRequested();
 
-                // Run the callback before any enumeration catch so its own
-                // IO/unauthorized failures propagate instead of becoming
-                // directory diagnostics. It can also delete or swap the
-                // directory before the entry checks below.
+                // The callback runs outside the enumeration catch so its own
+                // IO failures propagate.
                 directoryEntered?.Invoke(directory);
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -95,11 +85,8 @@ public static class AssetFileEnumeration
                         FileAttributes attributes = File.GetAttributes(directory);
                         if ((attributes & FileAttributes.ReparsePoint) != 0)
                         {
-                            // A reparse point is a traversal decision, not a
-                            // read failure. The typed row stays available for
-                            // diagnostics, but the CLI excludes Skipped rows
-                            // from failed: and does not turn a successful
-                            // listing into exit 2.
+                            // A reparse point is a traversal decision, not a read
+                            // failure; Skipped rows do not fail a listing.
                             pendingFailures.Add(new CatalogFailure(
                                 directory,
                                 $"Skipped reparse-point directory (not traversed): '{directory}'")

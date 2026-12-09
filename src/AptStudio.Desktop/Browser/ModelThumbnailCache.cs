@@ -17,8 +17,6 @@ internal enum ThumbnailKind
 internal sealed class ModelThumbnailCache : IDisposable
 {
     private const int CacheLimit = 256;
-    // See ThumbnailCache.MaxVisibleJobs: this bounds bitmaps to roughly 1.2 MiB at 34x34 while
-    // leaving room for the rows a 2160 px client can show.
     private const int MaxVisibleJobs = 256;
     private const int FailureLimit = 2048;
     private const int FailureSuppressionThreshold = 2;
@@ -77,24 +75,12 @@ internal sealed class ModelThumbnailCache : IDisposable
 
     public event EventHandler? ThumbnailReady;
 
-    /// <summary>
-    /// Raised on the owner thread after an accepted render records non-empty
-    /// diagnostics, including a failed render that publishes no bitmap.
-    /// </summary>
     public event EventHandler? DiagnosticsChanged;
 
-    /// <summary>
-    /// Raised on the owner thread after an unexpected worker fault. The message is safe for status
-    /// display; <see cref="WorkerFault"/> keeps the diagnostic exception.
-    /// </summary>
     public event EventHandler<ThumbnailFault>? Faulted;
 
-    /// <summary>Raised on the owner thread after a successful recovery.</summary>
     public event EventHandler? Recovered;
 
-    /// <summary>
-    /// Cache-owned bitmaps. Callers may draw the returned reference but must not dispose it.
-    /// </summary>
     public Bitmap Placeholder => _worker.Placeholder;
 
     internal Task WorkerCompletion => _worker.WorkerCompletion;
@@ -123,10 +109,6 @@ internal sealed class ModelThumbnailCache : IDisposable
         set => _worker.ImageDisposedForTest = value;
     }
 
-    /// <summary>
-    /// Returns a borrowed cache or placeholder reference that stays valid until the next owner-thread
-    /// drain, eviction, catalogue replacement or dispose. Callers must not dispose it.
-    /// </summary>
     public Bitmap GetCached(AssetEntry entry, ThumbnailKind kind)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -138,19 +120,11 @@ internal sealed class ModelThumbnailCache : IDisposable
     public void SetCatalog(MeshBodyResolver meshBodies)
     {
         ArgumentNullException.ThrowIfNull(meshBodies);
-        // Reset validates owner/disposal before any local state changes. The next SetVisible
-        // captures the new catalogue after this method returns, and jobs already queued keep the
-        // snapshot they were built with.
         _worker.Reset();
         ClearDiagnostics();
         _catalog = meshBodies;
     }
 
-    /// <summary>
-    /// Diagnostics recorded by the last accepted render attempt for this exact
-    /// row. A rendered bitmap and a current-generation read failure both report
-    /// here; a completion rejected by the worker generation does not.
-    /// </summary>
     public IReadOnlyList<string> GetDiagnostics(AssetEntry entry, ThumbnailKind kind)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -175,15 +149,6 @@ internal sealed class ModelThumbnailCache : IDisposable
         }
     }
 
-    /// <summary>
-    /// Replaces the visible request set. Each job captures the catalogue snapshot that was current
-    /// on the owner thread when the rows were requested, so a producer that starts after a catalogue
-    /// replacement still renders against the rows its key belongs to and is then rejected by the
-    /// content-generation check. Duplicate keys and keys that are already published, in flight or
-    /// known to fail are skipped. Rows whose catalogue body is unavailable never reach the worker.
-    /// Only the first <see cref="MaxVisibleJobs"/> distinct rows are considered.
-    /// </summary>
-    /// <returns>The number of jobs queued for a producer run.</returns>
     public int SetVisible(IReadOnlyList<AssetEntry> entries, ThumbnailKind kind)
     {
         ArgumentNullException.ThrowIfNull(entries);
@@ -204,13 +169,6 @@ internal sealed class ModelThumbnailCache : IDisposable
 
     public void ClearVisible() => _worker.ClearVisible();
 
-    /// <summary>
-    /// Cancels and releases published/completed bitmaps. A producer already
-    /// blocked in a non-cooperative decode may outlive this call; cleanup of
-    /// the cancellation source, signal and any late bitmap is transferred to
-    /// the worker, and process exit is the final fallback. This is not a
-    /// successful shutdown claim.
-    /// </summary>
     public void Dispose() => _worker.Dispose();
 
     internal bool TryRecover() => _worker.TryRecover();
@@ -420,7 +378,6 @@ internal sealed class ModelThumbnailCache : IDisposable
             ? $"skin|{BrowserKeys.Skin(entry)}"
             : $"mesh|{BrowserKeys.Mesh(entry)}";
 
-    // Tests inject a bitmap factory to reach the construction-cleanup path; production passes null.
     private static Bitmap CreatePlaceholder(Func<int, int, Bitmap>? create)
     {
         return BitmapSurface.Create(

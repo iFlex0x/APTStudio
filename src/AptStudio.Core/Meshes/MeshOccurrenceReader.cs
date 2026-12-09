@@ -16,12 +16,8 @@ public enum MeshOccurrenceReadKind
     Unsupported,
 }
 
-/// <summary>
-/// Presentation-independent classification of a mesh occurrence that could not
-/// be read. <see cref="MeshOccurrenceReadKind.Unreadable"/> is reported as
-/// <see cref="Malformed"/> because every candidate body was present but failed
-/// its data checks; an unavailable occurrence had no readable body at all.
-/// </summary>
+// Unreadable bodies are reported as Malformed: every candidate was present but
+// failed its data checks. Unavailable means no readable body at all.
 public enum MeshOccurrenceFailureKind
 {
     Missing,
@@ -82,7 +78,6 @@ public sealed record MeshOccurrenceFailure(
     }
 }
 
-/// <summary>What a caller does when a mesh occurrence failure kind occurs.</summary>
 public enum MeshOccurrenceFailureMode
 {
     Null,
@@ -90,11 +85,6 @@ public enum MeshOccurrenceFailureMode
     Fatal,
 }
 
-/// <summary>
-/// Explicit caller policy for one mesh occurrence failure kind. The shared
-/// classifier and messages stay in Core; each caller states only whether a
-/// kind is fatal, reported with a null result, or silent with a null result.
-/// </summary>
 public sealed record MeshOccurrenceHandling(
     MeshOccurrenceFailureMode Ambiguous,
     MeshOccurrenceFailureMode Missing,
@@ -102,7 +92,6 @@ public sealed record MeshOccurrenceHandling(
     MeshOccurrenceFailureMode Malformed,
     MeshOccurrenceFailureMode Unsupported)
 {
-    /// <summary>Pose and skin binding need geometry for every present part.</summary>
     public static MeshOccurrenceHandling RequiredGeometry { get; } = new(
         MeshOccurrenceFailureMode.Fatal,
         MeshOccurrenceFailureMode.Null,
@@ -110,7 +99,6 @@ public sealed record MeshOccurrenceHandling(
         MeshOccurrenceFailureMode.Fatal,
         MeshOccurrenceFailureMode.Fatal);
 
-    /// <summary>Preview keeps a missing part but reports why it is unrenderable.</summary>
     public static MeshOccurrenceHandling PreviewPart { get; } = new(
         MeshOccurrenceFailureMode.Fatal,
         MeshOccurrenceFailureMode.Report,
@@ -118,7 +106,6 @@ public sealed record MeshOccurrenceHandling(
         MeshOccurrenceFailureMode.Report,
         MeshOccurrenceFailureMode.Fatal);
 
-    /// <summary>CLI commands report a skipped part and retain a partial result.</summary>
     public static MeshOccurrenceHandling CommandPart { get; } = new(
         MeshOccurrenceFailureMode.Fatal,
         MeshOccurrenceFailureMode.Null,
@@ -184,12 +171,6 @@ public static class MeshOccurrencePolicy
     }
 }
 
-/// <summary>
-/// One accepted mesh occurrence read. <see cref="Entry"/> is the exact row
-/// whose body produced <see cref="Geometry"/> and <see cref="Surface"/>; a
-/// caller must not substitute a second hash lookup. Surface projection can be
-/// absent while the indexed geometry remains usable.
-/// </summary>
 public sealed record MeshOccurrenceReadResult(
     ulong NameHash,
     MeshOccurrenceReadKind Kind,
@@ -222,13 +203,6 @@ public sealed record MeshSkinShapeReadResult(
         MeshOccurrenceFailure.Describe(NameHash, Kind, Diagnostics, Errors);
 }
 
-/// <summary>
-/// Reads an accepted mesh occurrence once for skin projection, indexed geometry
-/// or a counted skin shape. Body resolution, accepted-row ordering and the
-/// stored projection contract stay shared; operation policy remains at the
-/// caller (missing or unsupported geometry may be an error for pose and a null
-/// for preview).
-/// </summary>
 public static class MeshOccurrenceReader
 {
     public static MeshOccurrenceReadResult ReadProjection(
@@ -237,13 +211,8 @@ public static class MeshOccurrenceReader
         CancellationToken cancellationToken = default) =>
         ReadProjection(bodies, nameHash, projection: null, cancellationToken);
 
-    /// <summary>
-    /// Reads one accepted occurrence with an optional projection policy. A
-    /// caller-supplied projection must satisfy the same contract as
-    /// <see cref="MeshDecoder.ReadSkinProjection"/>: indexed geometry first,
-    /// optional surface second, and a typed unsupported error for a body that
-    /// cannot be projected.
-    /// </summary>
+    // A caller projection must satisfy the same contract as
+    // MeshDecoder.ReadSkinProjection: indexed geometry first, optional surface second.
     public static MeshOccurrenceReadResult ReadProjection(
         MeshBodyResolver bodies,
         ulong nameHash,

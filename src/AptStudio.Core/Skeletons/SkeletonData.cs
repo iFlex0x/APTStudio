@@ -120,12 +120,8 @@ public sealed record SkeletonData(
                     m30, m31, m32, m33));
         }
 
-        // Parent links are the hierarchy relation interpreted here. The
-        // +0x120/+0x124 fields are reciprocal sibling links, not parent or
-        // first-child pointers; they are exposed as stored only. Multi-root
-        // skeletons stay legal. This iterative walk is O(count) and runs before
-        // any consumer sees the graph; SkinDeformer.BuildPose keeps its guard
-        // for directly constructed SkeletonData.
+        // Parent links define the hierarchy; +0x120/+0x124 are reciprocal sibling
+        // links, not parent pointers. Multi-root skeletons are legal.
         byte[] state = new byte[count];
         for (int index = 0; index < count; index++)
         {

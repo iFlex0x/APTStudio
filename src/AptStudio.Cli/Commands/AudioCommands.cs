@@ -69,7 +69,6 @@ internal static class AudioCommands
         OutputDestination destination = CliOutput.Require(profile.Root, outputPath, overwrite);
         string? source = null;
 
-        // Ctrl+C must also cancel the catalog scan before conversion begins.
         using CancellationTokenSource conversion = new();
         ConsoleCancelEventHandler cancelHandler = (_, eventArgs) =>
         {

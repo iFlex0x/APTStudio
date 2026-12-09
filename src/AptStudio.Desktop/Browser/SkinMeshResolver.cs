@@ -11,11 +11,6 @@ internal sealed record SkinMeshPart(
     MeshSurface? Surface,
     AssetEntry? Entry);
 
-/// <summary>
-/// Skin-preview mesh reads keyed by hash. One accepted occurrence result serves
-/// the vertex count, geometry and optional surface, so a skin does not decode
-/// the same mesh body three times and cannot mix results from different rows.
-/// </summary>
 internal sealed class SkinMeshResolver
 {
     private readonly MeshBodyResolver _bodies;
@@ -62,11 +57,10 @@ internal sealed class SkinMeshResolver
         MeshOccurrenceReadResult result = MeshOccurrenceReader.ReadProjection(
             _bodies, meshHash, _projection, _cancellationToken);
 
-        // A skin part needs the mesh vertex count before it can select the
-        // matching weight block. An unsupported projection is fatal here:
-        // returning null would let the decoder guess from packet shape. A
-        // missing, unavailable or malformed part stays a reported null so the
-        // remaining parts can still be inspected with a specific reason.
+        // A skin part needs the mesh vertex count before it can select the matching weight block.
+        // An unsupported projection is fatal here; returning null would let the decoder guess from
+        // packet shape. A missing or malformed part stays a reported null so the remaining parts
+        // can still be inspected with a specific reason.
         MeshOccurrenceFailure? failure = MeshOccurrencePolicy.Apply(
             result,
             MeshOccurrenceHandling.PreviewPart,

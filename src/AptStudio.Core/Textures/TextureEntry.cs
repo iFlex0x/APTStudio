@@ -8,12 +8,7 @@ namespace AptStudio.Core.Textures;
 
 public sealed record TextureEntry(string ArchivePath, DpcEntry Row, BitmapHead Head)
 {
-    /// <summary>
-    /// Weak source-change evidence captured when the entry was created; null
-    /// means unverified, not unchanged. Preview validation re-stats it around
-    /// decode and gates publication; reuse requires a matching revision. It is
-    /// not content identity and is not atomic with the bytes read.
-    /// </summary>
+    // Null means no revision was captured, not that the source is unchanged.
     public SourceRevision? Revision { get; init; }
 
     public long PayloadOffset => Row.BodyOffset + Head.PayloadOffset;

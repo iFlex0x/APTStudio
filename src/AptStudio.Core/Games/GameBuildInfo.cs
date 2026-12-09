@@ -12,14 +12,8 @@ public enum GameBuildStatus
     Unknown
 }
 
-// Recognized installation, supported build and unknown build metadata are three
-// separate facts. Detection keeps accepting a recognized Resonance root so a
-// storefront or patch that exposes different metadata can still be browsed; the
-// build status is advisory until a measured corpus proves rejection is safe.
-// ProductVersion is the product build identity; FileVersion is only a fallback
-// when ProductVersion is absent or unparseable. The installed retail executable
-// reports FileVersion 1.0.0.0 and ProductVersion 1.3.0.0, so preferring the file
-// version would classify the supported build as unsupported.
+// ProductVersion is the build identity; the supported build reports
+// FileVersion 1.0.0.0, so that value is only a fallback.
 public sealed record GameBuildInfo(
     GameBuildStatus Status,
     string? FileVersion,
@@ -66,8 +60,7 @@ public sealed record GameBuildInfo(
     }
 
     // 1.3.0 and 1.3.0.0 are the same release; a higher build or revision is a
-    // different build. Mixed declarations are not guessed: ProductVersion wins
-    // even when it conflicts with FileVersion.
+    // different build.
     private static bool IsSupported(Version version) =>
         version.Major == SupportedVersion.Major
         && version.Minor == SupportedVersion.Minor

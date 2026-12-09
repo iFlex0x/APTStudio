@@ -303,7 +303,7 @@ internal static class GeometryCommands
                     {
                         string packets = part.PacketsParsed
                             ? $"{part.PacketCount} packet{(part.PacketCount == 1 ? string.Empty : "s")} 0x{part.MaterialHash:X16}"
-                            : "packets not measured";
+                            : "packet data unavailable";
                         context.Output.WriteLine(
                             $"  part {part.Index,2}: mesh 0x{part.MeshHash:X16}, {CliFormat.N(part.VertexCount)} vertices, stride {part.Stride}, {packets}");
                     }

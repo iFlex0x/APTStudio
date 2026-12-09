@@ -8,10 +8,7 @@ using AptStudio.Core.Textures;
 
 namespace AptStudio.Desktop.Browser;
 
-/// <summary>
-/// Owns the lifetime and indexes for one published catalog. Preview and export guards
-/// compare the exact <see cref="GameProfile"/> reference.
-/// </summary>
+// Owns one published catalog. Preview and export guards compare the exact GameProfile.
 internal sealed class GameSession : IDisposable
 {
     private readonly object _commitGate = new();
@@ -52,12 +49,6 @@ internal sealed class GameSession : IDisposable
 
     internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
-    /// <summary>
-    /// Retains the session lifetime before asynchronous work is scheduled. The lease keeps the
-    /// cancellation source usable after <see cref="Dispose"/> cancels it, so a non-cooperative
-    /// worker can finish without touching a disposed token source. Acquisition fails once disposal
-    /// has started. Release the lease exactly once, after the scheduled delegate has ended.
-    /// </summary>
     internal bool TryAcquireLease(out GameSessionLease? lease)
     {
         lease = null;
@@ -78,8 +69,8 @@ internal sealed class GameSession : IDisposable
 
         if (IsDisposed)
         {
-            // Dispose observed after the retain; the lease reference kept the source alive, so
-            // drop it now instead of handing out a lease that was never authorised.
+            // Dispose released the creator reference between the check above and the retain;
+            // drop the lease reference instead of handing out a permit that was never authorised.
             Lifetime.Release();
             return false;
         }
@@ -90,13 +81,6 @@ internal sealed class GameSession : IDisposable
 
     internal void ReleaseLease() => Lifetime.Release();
 
-    /// <summary>
-    /// Grants the one-way authority to publish one export commit. The permit must be acquired
-    /// after the final pre-commit check and released after the atomic move attempt. Acquisition
-    /// fails once disposal has started. A granted permit is not revoked by a concurrent
-    /// <see cref="Dispose"/>; disposal waits for it to be released, so after <see cref="Dispose"/>
-    /// returns no commit that began before the release can still publish.
-    /// </summary>
     internal bool TryBeginCommit(out GameSessionCommit? commit)
     {
         commit = null;
@@ -132,11 +116,6 @@ internal sealed class GameSession : IDisposable
 
     internal MeshBodyResolver MeshBodies { get; }
 
-    /// <summary>
-    /// One bitmap-occurrence cache per published catalog. Material evidence,
-    /// material-copy selection and model preview share it instead of building
-    /// parallel caches over the same rows.
-    /// </summary>
     internal BitmapBodyResolver BitmapBodies => _bitmapBodies.Value;
 
     private CancellationScope Lifetime { get; }
@@ -172,9 +151,8 @@ internal sealed class GameSession : IDisposable
             if (Volatile.Read(ref _disposed) == 0)
             {
                 // Publish the disposed state before draining so no new permit can be granted;
-                // granted permits finish their atomic move and every Dispose caller returns only
-                // after their release. A permit holder must not call Dispose on its own commit
-                // thread.
+                // granted permits finish their atomic move. A permit holder must not call Dispose
+                // on its own commit thread.
                 Volatile.Write(ref _disposed, 1);
                 owner = true;
             }
@@ -203,11 +181,7 @@ internal sealed class GameSession : IDisposable
 
 }
 
-/// <summary>
-/// Borrowed reference to one <see cref="GameSession"/> lifetime. It exposes the exact session and
-/// its stable token but not the cancellation source. Releasing is idempotent; a second release is
-/// a no-op rather than a double decrement of the session's reference count.
-/// </summary>
+// Borrowed session reference. Release is idempotent and never exposes the cancellation source.
 internal sealed class GameSessionLease : IDisposable
 {
     private readonly GameSession _session;
@@ -232,11 +206,7 @@ internal sealed class GameSessionLease : IDisposable
     }
 }
 
-/// <summary>
-/// One granted export commit. The session keeps the permit counted until it is released, so
-/// <see cref="GameSession.Dispose"/> can wait for an in-flight atomic move. Release is
-/// idempotent and must happen on every path after the move attempt, including failure.
-/// </summary>
+// One granted export commit; Dispose lets the session finish waiting for the atomic move.
 internal sealed class GameSessionCommit : IDisposable
 {
     private readonly GameSession _session;

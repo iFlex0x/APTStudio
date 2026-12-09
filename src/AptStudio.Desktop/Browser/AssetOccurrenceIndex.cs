@@ -5,12 +5,6 @@ using AptStudio.Core.Assets;
 
 namespace AptStudio.Desktop.Browser;
 
-/// <summary>
-/// Session-scoped index for exact physical occurrence lookups. The browser
-/// otherwise scans the whole catalog for every mesh, skin and texture
-/// selection. Keys keep the archive, body path, body offset and logical name;
-/// a hash alone is not an occurrence.
-/// </summary>
 internal sealed class AssetOccurrenceIndex
 {
     private readonly Dictionary<LookupKey, AssetEntry> _objects;
@@ -162,10 +156,6 @@ internal sealed class AssetOccurrenceIndex
         return false;
     }
 
-    /// <summary>
-    /// Distinct bitmap occurrences for one name hash, ordered by archive name
-    /// then exact archive path and body offset so equal names stay deterministic.
-    /// </summary>
     public IReadOnlyList<AssetEntry> TextureCopies(ulong nameHash)
     {
         if (!_bitmaps.TryGetValue(nameHash, out List<AssetEntry>? rows))

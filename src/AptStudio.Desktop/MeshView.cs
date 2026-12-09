@@ -323,7 +323,6 @@ internal sealed class MeshView : Control
     internal Bitmap RenderToBitmap(int width, int height) =>
         RenderToBitmap(width, height, null);
 
-    // Tests inject a bitmap factory to reach the copy-cleanup path; production passes null.
     internal Bitmap RenderToBitmap(
         int width,
         int height,

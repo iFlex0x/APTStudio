@@ -7,9 +7,8 @@ using System.Runtime.InteropServices;
 
 namespace AptStudio.Desktop;
 
-// Owns the bitmap during construction: any throw after allocation disposes it before the
-// original exception leaves this type. Production passes a null factory; tests inject one to
-// exercise cleanup after a failed lock.
+// Owns the bitmap during construction: any throw after allocation disposes it before
+// the original exception leaves this type.
 internal static class BitmapSurface
 {
     public static Bitmap Create(
@@ -102,7 +101,6 @@ internal static class BitmapSurface
         }
     }
 
-    // Internal so the address arithmetic is testable without a multi-gigabyte bitmap.
     internal static IntPtr RowAddress(BitmapData data, int y, int width)
     {
         ArgumentNullException.ThrowIfNull(data);

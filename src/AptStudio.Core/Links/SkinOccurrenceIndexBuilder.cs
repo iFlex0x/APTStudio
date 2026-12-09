@@ -10,7 +10,6 @@ using AptStudio.Core.Textures;
 
 namespace AptStudio.Core.Links;
 
-/// <summary>Decodes each physical skin body once while validating its logical rows separately.</summary>
 internal static class SkinOccurrenceIndexBuilder
 {
     private const int CancellationRowChunk = 256;
@@ -157,7 +156,6 @@ internal static class SkinOccurrenceIndexBuilder
             entries, reportUnsupported, failures, cancellationToken);
         List<Bucket> buckets = Group(rows, cancellationToken);
 
-        // Group reads by open stream, then restore the original occurrence ordering.
         cancellationToken.ThrowIfCancellationRequested();
         buckets.Sort(static (left, right) =>
         {
@@ -192,8 +190,8 @@ internal static class SkinOccurrenceIndexBuilder
 
                 if (TryUnavailable(bucket, failures))
                 {
-                    // An unavailable bucket does not invalidate a stream that
-                    // is already open for the same path.
+                    // An unavailable bucket does not invalidate a stream that is
+                    // already open for the same path.
                     cancellationToken.ThrowIfCancellationRequested();
                     continue;
                 }
@@ -236,8 +234,8 @@ internal static class SkinOccurrenceIndexBuilder
                 }
                 else
                 {
-                    // A probe/decode/stale failure or an all-conflict bucket
-                    // leaves the source suspect; the next bucket reopens it.
+                    // A decode or stale failure leaves the source suspect, so the
+                    // next bucket reopens it.
                     CloseCurrent(ref current, ref currentPath);
                 }
 
@@ -259,8 +257,8 @@ internal static class SkinOccurrenceIndexBuilder
                 }
                 else
                 {
-                    // The build exception is already unwinding; a second
-                    // cleanup failure must not replace it.
+                    // The build exception is already unwinding; a second cleanup
+                    // failure must not replace it.
                     try
                     {
                         current.Dispose();

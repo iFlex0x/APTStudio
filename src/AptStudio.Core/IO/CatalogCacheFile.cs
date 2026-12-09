@@ -8,22 +8,8 @@ using AptStudio.Core.Games;
 
 namespace AptStudio.Core.IO;
 
-/// <summary>
-/// Persistence envelope shared by the material, skeleton and texture catalogs.
-/// It owns only the policy that is identical across those caches: the cache
-/// directory and file name, the versioned archive-identity header, the payload
-/// checksum, the post-read re-stat and the atomic publication. Each cache keeps
-/// its own fixed-width row codec and structural validation.
-/// </summary>
-/// <remarks>
-/// The header stores the full ordinal archive path. That makes a copied or
-/// colliding cache file fail identity validation even when the archive length
-/// and timestamp match. The file name still uses the historical truncated path
-/// hash so existing cache files are replaced in place rather than orphaned; the
-/// stored path is the authoritative identity. Length plus last-write time is a
-/// weak change detector, not content identity; a same-length replacement that
-/// preserves the timestamp is served as current.
-/// </remarks>
+// The header stores the full archive path so a copied or colliding cache fails identity.
+// Length plus last-write time is a weak change detector, not content identity.
 internal static class CatalogCacheFile
 {
     private const int MaxPathBytes = 4096;
@@ -72,8 +58,8 @@ internal static class CatalogCacheFile
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            // Read the length and bytes from the same open file, not two path lookups.
-            // Allow atomic replacement; a reader can finish reading the old envelope.
+            // Read length and bytes from one handle; FileShare.Delete lets a
+            // reader finish the old envelope during an atomic replacement.
             using FileStream file = new(cachePath, FileMode.Open, FileAccess.Read,
                 FileShare.Read | FileShare.Delete);
             long cacheLength = file.Length;
@@ -147,8 +133,8 @@ internal static class CatalogCacheFile
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Re-stat after reading so a file replaced during the cache read is
-            // not published under the pre-read identity.
+            // Re-stat so a file replaced during the read is not published under
+            // the pre-read identity.
             FileInfo current = new(archivePath);
             if (current.Length != archive.Length
                 || current.LastWriteTimeUtc != archive.LastWriteTimeUtc)
@@ -244,11 +230,10 @@ internal static class CatalogCacheFile
         }
         else
         {
-            // Cache writes are product writes too. Go through the same
-            // protected-destination contract as exports so a configurable cache
-            // root cannot create directories or temp files inside the game.
-            // Direct callers that do not pass a profile still get the guard when
-            // the source archive identifies its containing installation.
+            // Cache writes are product writes: the protected-destination
+            // contract keeps a configurable cache root from creating files
+            // inside the game. A direct caller without a profile still gets the
+            // guard when the source archive identifies its installation.
             OutputDestination.Create(protectedRoot, cachePath, overwrite: true)
                 .WriteAllBytes(bytes, cancellationToken);
         }
@@ -256,9 +241,8 @@ internal static class CatalogCacheFile
         return true;
     }
 
-    // The public cache helpers also accept a bare archive path. Walking to the
-    // containing executable keeps those direct calls inside the same product
-    // policy without turning an unrelated temporary folder into a game root.
+    // A bare archive path still resolves to its containing installation, without
+    // treating an unrelated temporary folder as a game root.
     private static string? FindContainingInstall(string archivePath)
     {
         try

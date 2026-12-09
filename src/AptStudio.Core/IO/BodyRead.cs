@@ -5,10 +5,8 @@ using K4os.Compression.LZ4;
 
 namespace AptStudio.Core.IO;
 
-/// <summary>
-/// Callers validate row extents and format identity, including LZ4 frame sizes.
-/// These reads validate the physical extent and leave the stream open.
-/// </summary>
+// Validates the physical extent and leaves the stream open; row extent and
+// format checks belong to the caller.
 internal static class BodyRead
 {
     public static byte[] ReadExactlyAt(
@@ -24,9 +22,6 @@ internal static class BodyRead
         return buffer;
     }
 
-    /// <summary>
-    /// Reads into the caller's buffer for bounded streaming comparisons.
-    /// </summary>
     public static void ReadExactlyAt(
         Stream stream,
         long offset,
@@ -83,8 +78,8 @@ internal static class BodyRead
             int n = stream.Read(target[read..]);
             if (n == 0)
             {
-                // The length check above can still lose a race with a concurrent
-                // truncation, so keep the short-read diagnostic.
+                // A concurrent truncation can still lose the length check, so the
+                // short-read diagnostic stays.
                 throw new InvalidDataException($"{source}: short read at {offset}.");
             }
 

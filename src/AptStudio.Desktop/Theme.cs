@@ -3,11 +3,7 @@
 
 namespace AptStudio.Desktop;
 
-/// <summary>
-/// Process presentation palette shared by the explorer and its renderers.
-/// <see cref="ExplorerAppearance"/> is the switch: constructing it selects the palette before
-/// any control that reads these colors is built.
-/// </summary>
+// ExplorerAppearance selects the palette before it builds controls that read these colors.
 internal static class Theme
 {
     private sealed record Palette(

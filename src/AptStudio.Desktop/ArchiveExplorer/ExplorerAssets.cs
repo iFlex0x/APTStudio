@@ -38,7 +38,7 @@ internal sealed record TextureFilter(
     internal bool IsAll =>
         Codec is null && Width is null && Height is null && MipCount is null && !PreviewableOnly;
 
-    internal bool Matches(ResearchAsset asset)
+    internal bool Matches(AssetRow asset)
     {
         if (asset.Type != AssetTypes.Texture)
         {
@@ -58,7 +58,7 @@ internal sealed record TextureFilter(
     }
 }
 
-internal readonly record struct ResearchAsset(
+internal readonly record struct AssetRow(
     AssetEntry? Entry,
     MaterialEntry? Material = null,
     AudioEntry? Audio = null,
@@ -144,9 +144,9 @@ internal readonly record struct ResearchAsset(
         uint Bank) Identity => (Type, Hash, Path, Body, Offset, Audio?.LanguageId ?? 0, Audio?.BankId ?? 0);
 }
 
-internal sealed record ResearchTarget(ResearchAsset Asset, SkinPreviewData? Owner = null, int Part = -1);
+internal sealed record AssetTarget(AssetRow Asset, SkinPreviewData? Owner = null, int Part = -1);
 
-internal sealed class ResearchAssets : IDisposable
+internal sealed class ExplorerAssets : IDisposable
 {
     private readonly MaterialCatalogSource _materials = new();
     private readonly Lazy<Task<ModelTextures?>> _textures;
@@ -169,7 +169,7 @@ internal sealed class ResearchAssets : IDisposable
     private bool _skeletonsAttempted;
     private bool _disposed;
 
-    internal ResearchAssets(GameSession game)
+    internal ExplorerAssets(GameSession game)
     {
         Game = game;
         _token = _lifetime.Token;
@@ -184,11 +184,8 @@ internal sealed class ResearchAssets : IDisposable
 
     internal int LivePreviewCount => _previews.Count;
 
-    /// <summary>
-    /// One preview owner per inspection window. Each owner keeps its mesh/skin/skeleton caches
-    /// across selections; the decoded model texture source remains shared by all owners. A main
-    /// window and a detached preview therefore cannot cancel each other's current request.
-    /// </summary>
+    // Each inspection window owns its mesh, skin and skeleton caches, so a detached
+    // preview cannot cancel the main window's request.
     internal PreviewPipeline CreatePreview()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -502,13 +499,13 @@ internal sealed class ResearchAssets : IDisposable
         return _disposed ? null : index;
     }
 
-    internal Func<string?, string, AssetTypes, TextureFilter, ResearchAsset[]>? FindForTest
+    internal Func<string?, string, AssetTypes, TextureFilter, AssetRow[]>? FindForTest
     {
         get;
         set;
     }
 
-    internal ResearchAsset[] Find(string? scope, string query, AssetTypes types, TextureFilter filter)
+    internal AssetRow[] Find(string? scope, string query, AssetTypes types, TextureFilter filter)
     {
         if (FindForTest is { } find)
         {
@@ -528,23 +525,23 @@ internal sealed class ResearchAssets : IDisposable
         bool MatchesCode(string code) => code.Contains(search.Text, StringComparison.OrdinalIgnoreCase);
         AssetCatalog data = Game.Catalog;
         MaterialCatalog? materials = Materials;
-        IEnumerable<ResearchAsset> entries = data.Entries
+        IEnumerable<AssetRow> entries = data.Entries
             .Where(entry => entry.ClassHash is AssetClass.Bitmap or AssetClass.Mesh
                 or AssetClass.Skin or AssetClass.Animation)
-            .Select(entry => new ResearchAsset(entry));
+            .Select(entry => new AssetRow(entry));
         if (types.HasFlag(AssetTypes.Material) && materials is not null)
         {
-            entries = entries.Concat(materials.Entries.Select(entry => new ResearchAsset(null, entry)));
+            entries = entries.Concat(materials.Entries.Select(entry => new AssetRow(null, entry)));
         }
 
         if (types.HasFlag(AssetTypes.Audio) && _audio is { } audio)
         {
-            entries = entries.Concat(audio.Entries.Select(entry => new ResearchAsset(null, null, entry)));
+            entries = entries.Concat(audio.Entries.Select(entry => new AssetRow(null, null, entry)));
         }
 
         if (types.HasFlag(AssetTypes.Skeleton) && _skeletons is { } skeletons)
         {
-            entries = entries.Concat(skeletons.Entries.Select(entry => new ResearchAsset(
+            entries = entries.Concat(skeletons.Entries.Select(entry => new AssetRow(
                 null, null, null, entry)));
         }
 
@@ -586,9 +583,8 @@ internal sealed class ResearchAssets : IDisposable
         MaterialCopyEvidence? evidence = null;
         if (candidates.Length > 1)
         {
-            // Body equivalence can decompress and compare several bitmaps.
-            // Keep it off the UI thread and verify revisions before the
-            // chooser is allowed to auto-select an equivalence representative.
+            // Body equivalence decompresses and compares bitmaps; keep it off the UI
+            // thread and verify revisions before auto-selecting a representative.
             (BodyOccurrenceResolution Resolution, bool Verified) resolved =
                 await Task.Run(
                     () =>
@@ -623,12 +619,8 @@ internal sealed class ResearchAssets : IDisposable
     internal AssetEntry? FindSkin(ulong hash, string archivePath, string bodyArchivePath, long offset) =>
         Game.AssetLookup.FindSkin(hash, archivePath, bodyArchivePath, offset);
 
-    /// <summary>
-    /// One bounded material thumbnail. A diffuse/albedo slot is preferred; if
-    /// none resolves, slots are tried in index order. A hash with differing
-    /// physical bodies or a rejected equivalence set publishes nothing rather
-    /// than choosing an occurrence by archive order.
-    /// </summary>
+    // Prefer a diffuse or albedo slot. If a hash has differing bodies, publish nothing
+    // instead of choosing an occurrence by archive order.
     internal Bitmap? RenderMaterialThumbnail(MaterialEntry entry, Action<string> diagnostic)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -725,7 +717,7 @@ internal sealed class ResearchAssets : IDisposable
         diagnostic(
             resolution.Kind == BodyOccurrenceKind.Ambiguous
                 ? $"texture 0x{hash:X16} has differing physical bodies; no occurrence was selected."
-                : $"texture 0x{hash:X16} has no fully verified body.");
+                : $"texture 0x{hash:X16} has no readable body.");
         return false;
     }
 

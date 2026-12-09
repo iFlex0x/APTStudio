@@ -15,12 +15,8 @@ public sealed record SkinPaletteBone(int Slot, int SkeletonBone, ulong NameHash)
 
 public sealed record SkinnedPart(SkinPart Part, MeshGeometry Geometry);
 
-/// <summary>
-/// A reusable output buffer for one skin's immutable topology. The deformer
-/// fills <see cref="Positions"/> in place; callers must not retain an earlier
-/// frame's positions after the next deform. <see cref="Indices"/> is shared
-/// with the deformer and never modified.
-/// </summary>
+// Reused output buffer. Positions are overwritten by the next deform and must not
+// be retained; Indices is immutable and shared.
 public sealed class SkinPoseBuffer
 {
     private readonly Vector3[] _positions;
@@ -50,23 +46,17 @@ public sealed class SkinDeformer
 {
     private const int MaxSlots = 4096;
 
-    // Mirrors the parser's bind-matrix affine tolerance and is applied only at
-    // the bind input and inverse boundaries; computed world/skin matrices are
-    // required to be finite, not separately affine.
+    // Applies at the bind input and inverse boundaries; computed matrices are only
+    // checked for finiteness.
     private const float AffineTolerance = 1e-3f;
 
-    // Chosen API-domain margin, not a format-derived bound. Decoder and UI
-    // rotations stay far inside it. Values inside the margin are accepted
-    // unnormalized; a quaternion outside it is rejected rather than normalized.
+    // API-domain margin, not a format bound; rotations are validated, never normalized.
     private const float RotationLengthSquaredTolerance = 1e-3f;
 
-    // The identity residual is dimensionless in both multiplication orders.
-    // Scaling by bind magnitude would admit invalid inverses; see docs/formats.md.
+    // Identity residual is dimensionless; scaling by bind magnitude would admit invalid inverses.
     private const float InverseIdentityTolerance = 1e-3f;
 
-    // 2^-126, the smallest positive normal single-precision value. Row lengths
-    // are computed in double so a normal float such as 1e-30 does not underflow
-    // to zero; subnormal and above-range lengths are rejected.
+    // 2^-126, the smallest positive normal float; row lengths are computed in double.
     private const double MinimumNormalScale = 1.1754943508222875e-38;
 
     private readonly SkeletonData _skeleton;
@@ -134,20 +124,17 @@ public sealed class SkinDeformer
 
     public int VertexCount => _vertexCount;
 
-    /// <summary>Combined index buffer with one vertex offset per part.</summary>
     public ReadOnlySpan<int> Indices => _indices;
 
     public ReadOnlySpan<int> PartVertexOffsets => _partVertexOffsets;
 
-    /// <summary>Palette slot to skeleton bone index; -1 marks an unbound slot.</summary>
+    // -1 means the palette slot is not bound.
     public ReadOnlySpan<int> SlotToBone => _slotToBone;
 
     public ReadOnlySpan<Matrix4x4> BindInverses => _bindInverse;
 
-    /// <summary>
-    /// Bind local derived from the stored row-vector bind-world transforms:
-    /// root is BindWorld, otherwise BindWorld * inverse(parent BindWorld).
-    /// </summary>
+    // Bind local from stored row-vector bind-world transforms: root is BindWorld,
+    // otherwise BindWorld * inverse(parent BindWorld).
     public Matrix4x4 BindLocal(int skeletonBone)
     {
         if ((uint)skeletonBone >= (uint)_skeleton.Bones.Count)
@@ -315,23 +302,12 @@ public sealed class SkinDeformer
         return DeformCore(map, null, true, null)!;
     }
 
-    /// <summary>
-    /// Applies an absolute pose with explicit track presence: a null element
-    /// keeps the bind local rotation, while a non-null identity replaces it.
-    /// </summary>
+    // A null element keeps the bind local rotation; a non-null identity replaces it.
     public MeshGeometry DeformAbsoluteTracks(IReadOnlyList<Quaternion?>? rotations) =>
         DeformAbsoluteTracksCore(rotations, null)!;
 
-    /// <summary>
-    /// Creates an output buffer that can be filled repeatedly without
-    /// allocating new positions or rebuilding the immutable index topology.
-    /// </summary>
     public SkinPoseBuffer CreatePoseBuffer() => new(this, _vertexCount, _indices);
 
-    /// <summary>
-    /// Applies an absolute track pose into an existing buffer. The buffer's
-    /// positions change on every call; earlier frames are not preserved.
-    /// </summary>
     public void DeformAbsoluteTracksInto(
         SkinPoseBuffer buffer,
         IReadOnlyList<Quaternion?>? rotations)
@@ -429,7 +405,7 @@ public sealed class SkinDeformer
                 16 => 4,
                 32 => 8,
                 _ => throw new InvalidDataException(
-                    $"part {part.Part.Index}: weight stride {weights.Stride} is not measured."),
+                    $"part {part.Part.Index}: unsupported weight stride {weights.Stride}."),
             };
 
             int vertexOffset = _partVertexOffsets[partIndex];
@@ -490,9 +466,7 @@ public sealed class SkinDeformer
         return (min, max);
     }
 
-    // The projection arrays are int-indexed. Accumulating in long prevents a
-    // multi-part sum from wrapping; the int bound is a platform/API limit, not a
-    // measured memory budget.
+    // int-indexed projection arrays; the int bound is an API limit, not a memory budget.
     internal static void ValidateAggregateCounts(
         long vertexCount,
         long indexCount,
@@ -596,8 +570,8 @@ public sealed class SkinDeformer
 
         EnsureFinite(local, _skeleton.Head.NameHash, index, "bind local matrix");
 
-        // An explicit identity is a real local rotation in absolute mode;
-        // only an absent track keeps the bind local rotation.
+        // An explicit identity is a real local rotation in absolute mode; only an
+        // absent track keeps the bind local rotation.
         bool hasRotation = present && (absolute || rotation != Quaternion.Identity);
         if (absolute && hasRotation)
         {
@@ -621,10 +595,8 @@ public sealed class SkinDeformer
         return world;
     }
 
-    // Bind locals are row-vector transforms: v' = v * S * R + T. The first
-    // three rows are scale * rotation, so their lengths recover S and the
-    // normalized rows are R. Rebuild S * R for the absolute rotation, keeping
-    // T. Shear and reflected bases cannot be represented this way.
+    // Bind locals are row-vector transforms (v' = v * S * R + T): the first three
+    // rows recover S and R, T is kept. Shear and reflections are rejected.
     internal static Matrix4x4 ComposeAbsoluteLocal(
         Matrix4x4 local,
         Quaternion rotation,

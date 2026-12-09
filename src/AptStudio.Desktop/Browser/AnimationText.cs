@@ -12,48 +12,43 @@ internal static class AnimationText
         "Packed rotation playback is unavailable for this body.";
 
     public const string PackedRotationNoReadableBlock =
-        "No rotation block in this clip is readable under the packed layout. " +
+        "No readable packed rotation data in this clip. " +
         PackedRotationUnsupported;
 
     public const string PackedRotationBudgetExceeded =
         "The packed clip exceeds the preview rotation budget.";
 
     public const string ExperimentalPackedRotation =
-        "experimental packed rotation (unverified)";
+        "experimental packed rotation";
 
     public const string VerifiedPackedRotation =
-        "packed rotation (decode verified; pose unverified)";
+        "packed rotation (decoded; pose not applied)";
 
     public const string PartialPackedRotation =
-        "packed rotation (partial decode; pose unverified)";
+        "packed rotation (partial decode; pose not applied)";
 
     public const string ExperimentalPackedRotationWarning =
-        "Decoded rotations are diagnostic only: file-to-runtime input, key correspondence and normalization are unverified. Not supported playback.";
+        "Packed rotation inspection is experimental; playback is not supported.";
 
     public const string VerifiedPackedRotationWarning =
-        "Sampled rotations, 32-key group resets and the counted layout match the runtime sampler in six measured 30 Hz controls. The 60 Hz flag path and individual clips are not independently compared. Skeleton rest/application and skinned playback are not verified.";
+        "Packed rotation inspection is experimental and shown for inspection only; skeleton application and skinned playback are not supported.";
 
     public const string PartialPackedRotationWarning =
-        "The counted layout and key grid were decoded, but one or more nodes were unreadable. Present transforms use the validated decode rule; this clip was not individually compared with the runtime sampler. The bone set is incomplete and skinned playback is not verified.";
+        "Packed rotation inspection is experimental. One or more rotation nodes could not be decoded, so the bone set is incomplete; playback is not supported.";
 
     public const string AnimatedDeformationDisabled =
-        "animated deformation disabled: pose application is unverified; metadata and bind pose only";
+        "animated deformation not supported; metadata and bind pose only";
 
     public const string BindPoseOnly =
-        "Bind pose only; animated deformation unverified.";
+        "Bind pose only; animated deformation is not supported.";
 
     public const string FrameClipPreviewUnsupported =
-        "Frame-table clip preview is not implemented.";
+        "Frame-table clip preview is not supported.";
 
     public const string FrameBoneNamesNotEvaluated =
-        "Bone names: not evaluated for frame-table clips.";
+        "Bone names are not evaluated for frame-table clips.";
 
-    /// <summary>
-    /// Playback samples the declared key grid on a monotonic clock. Counted
-    /// clips use the verified 30/60 Hz grid; the discrete preview holds the final
-    /// key for one interval before looping. Translation and root motion are not applied.
-    /// </summary>
-    public const string NominalPlayback = "nominal playback";
+    public const string NominalPlayback = "playback (nominal timing)";
 
     public static string PlaybackStatus(AnimationClip clip) =>
         PlaybackStatus(clip.IsExperimental, clip.IsVerified, clip.IsPartial);
@@ -98,10 +93,6 @@ internal static class AnimationText
         return WithExperimentalWarning(text, experimental);
     }
 
-    /// <summary>
-    /// Shared failure wording for a clip read. Frame-table clips use a distinct unsupported
-    /// message because their metadata can be inspected but their frames cannot be evaluated.
-    /// </summary>
     public static string ClipFailureText(
         AnimationClipReadKind kind,
         string message,
@@ -146,7 +137,7 @@ internal static class AnimationText
         }
 
         return $"{kind} {state} at 0x{table.SelectedOffset.GetValueOrDefault():X}" +
-            $" ({table.CandidateCount} candidates)";
+            $" ({table.CandidateCount} matches)";
     }
 
     public static string WithDiagnostics(

@@ -7,37 +7,18 @@ using AptStudio.Core.IO;
 
 namespace AptStudio.Core.Textures;
 
-/// <summary>
-/// Currency of a texture source relative to its captured revision. A null
-/// revision is <see cref="Unverified"/> and never authorizes decoded-data reuse.
-/// </summary>
+// A null revision is Unverified and never authorizes reuse of decoded bytes.
 public enum TextureSourceState
 {
-    /// <summary>No revision was captured; the source cannot be classified.</summary>
     Unverified,
-
-    /// <summary>A captured revision still matches the source length and timestamp.</summary>
     VerifiedCurrent,
-
-    /// <summary>A captured revision no longer matches the current source metadata.</summary>
     Changed,
-
-    /// <summary>A captured revision cannot be checked because the path is missing or unreadable.</summary>
     Unavailable,
 }
 
-/// <summary>
-/// Weak source-change policy for texture preview and export: length plus
-/// last-write time, not content identity. Reusing decoded bytes requires
-/// <see cref="TextureSourceState.VerifiedCurrent"/>; a first read may proceed
-/// best effort from <see cref="TextureSourceState.Unverified"/>.
-/// </summary>
+// Change detection uses length and last-write time, not content identity.
 public static class TextureSource
 {
-    /// <summary>
-    /// Classifies the source. A null revision is unverified; a captured revision
-    /// is re-statted and classified as current, changed or unavailable.
-    /// </summary>
     public static TextureSourceState Classify(string path, SourceRevision? revision)
     {
         if (revision is not { } captured)
@@ -76,10 +57,6 @@ public static class TextureSource
         return Classify(texture.ArchivePath, texture.Revision);
     }
 
-    /// <summary>
-    /// True only when the entry carries a captured revision that still matches. This is the
-    /// reuse authority for decoded bytes; <see cref="IsCurrent"/> is only a negative check.
-    /// </summary>
     public static bool IsVerifiedCurrent(string path, SourceRevision? revision) =>
         Classify(path, revision) == TextureSourceState.VerifiedCurrent;
 
@@ -89,11 +66,6 @@ public static class TextureSource
         return IsVerifiedCurrent(texture.ArchivePath, texture.Revision);
     }
 
-    /// <summary>
-    /// True when no captured detector exists or the captured revision still matches.
-    /// A null revision is best-effort <see cref="TextureSourceState.Unverified"/>; callers
-    /// that reuse cached bytes must use <see cref="IsVerifiedCurrent"/> instead.
-    /// </summary>
     public static bool IsCurrent(string path, SourceRevision? revision) =>
         Classify(path, revision) is TextureSourceState.Unverified
             or TextureSourceState.VerifiedCurrent;
@@ -104,11 +76,6 @@ public static class TextureSource
         return IsCurrent(texture.ArchivePath, texture.Revision);
     }
 
-    /// <summary>
-    /// Throws an <see cref="IOException"/> subtype when the texture has a captured revision
-    /// that no longer matches its source. A null revision is not checked because there is no
-    /// detector to compare.
-    /// </summary>
     public static void RequireCurrent(TextureEntry texture)
     {
         ArgumentNullException.ThrowIfNull(texture);
@@ -118,14 +85,8 @@ public static class TextureSource
         }
     }
 
-    /// <summary>
-    /// Revalidates the body header on an already-open stream before payload
-    /// reads. This is a structural check, not content identity: it detects a
-    /// changed header or row extent, not an index/payload-only change or a
-    /// timestamp-preserving replacement. It must not run from paint or cached
-    /// thumbnail paths. Synthetic entries without a parsed header are governed by
-    /// the decoder's own extent checks.
-    /// </summary>
+    // Revalidates the body header on an open stream. This detects a changed header
+    // or row extent, not a timestamp-preserving replacement.
     public static void RequireOpenedHeader(Stream stream, TextureEntry texture)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -134,9 +95,6 @@ public static class TextureSource
         string source = $"{Path.GetFileName(texture.ArchivePath)} 0x{texture.Row.NameHash:X16}";
         uint rowBytes = texture.Row.CompressedSize;
 
-        // Scanner and cache entries always carry the parsed body header offset and a row large
-        // enough to hold it. Synthetic or crafted entries without those fields have no parsed
-        // header to compare; the decoder's own extent checks still apply to their payload read.
         if (texture.Head.PayloadOffset < BitmapHead.HeaderSize
             || rowBytes < BitmapHead.HeaderSize)
         {
@@ -150,9 +108,6 @@ public static class TextureSource
 
         try
         {
-            // The complete declared row must fit the opened stream, not only the
-            // header and selected mip. This closes the truncation path that a
-            // header-only comparison would leave open.
             RowExtent.Check(stream, source, texture.Row, BitmapHead.HeaderSize);
         }
         catch (InvalidDataException ex)
@@ -195,9 +150,7 @@ public static class TextureSource
         }
     }
 
-    // The exact subtype stays internal: callers outside Core only need IOException semantics.
-    // The message classifies a missing/unreadable path separately from a changed file, but
-    // the classification is a diagnostic re-stat, not an atomic proof.
+    // The subtype stays internal; callers outside Core see IOException.
     internal static void ThrowNotCurrent(TextureEntry texture)
     {
         string path = texture.ArchivePath;

@@ -72,7 +72,6 @@ public sealed record SkeletonCatalog
         init => _failures = PublishedList<CatalogFailure>.Copy(value);
     }
 
-    // Load facts, not collections derived from Entries.
     public int Scanned { get; init; }
 
     public int Cached { get; init; }

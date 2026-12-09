@@ -8,7 +8,7 @@ namespace AptStudio.Core.Textures;
 
 public static class TextureScanner
 {
-    // Bump when row selection, block/tail parsing, or header extraction changes; the cache keys on it.
+    // Bump when row selection or header extraction changes; the cache keys on it.
     public const uint ParserVersion = 3;
 
     private const int CancellationRowChunk = 4096;
@@ -24,8 +24,7 @@ public static class TextureScanner
 
         using FileStream stream = new(archive.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         List<TextureEntry> textures = new();
-        // One entry per physical body and name. Logical catalog rows remain in
-        // AssetCatalog; this scanner is the physical preview/cache view.
+        // One entry per physical body and name; logical rows stay in AssetCatalog.
         Dictionary<BodyKey, Dictionary<ulong, uint>> seen = new(BodyKey.PhysicalComparer);
         ScanRows(archive.Entries, "row");
         ScanRows(archive.SecondaryEntries, "resources2 row");
@@ -84,12 +83,6 @@ public static class TextureScanner
 
 internal readonly record struct TextureProbeResult(BitmapHead? Head, string? Error);
 
-/// <summary>
-/// Canonical header and row-extent probe shared by the strict scanner and the
-/// tolerant asset catalog. The caller decides whether an error is fatal
-/// (<see cref="TextureScanner"/>) or recorded per row (<c>AssetCatalog</c>).
-/// External rows are only resolved by the catalog, which owns the COMMON body.
-/// </summary>
 internal static class TextureProbe
 {
     public static TextureProbeResult Read(

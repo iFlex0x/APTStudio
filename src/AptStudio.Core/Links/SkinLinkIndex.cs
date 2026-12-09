@@ -8,10 +8,8 @@ namespace AptStudio.Core.Links;
 
 public sealed record SkinLinkEntry(AssetEntry Row, SkinLinkData Links)
 {
-    /// <summary>
-    /// Logical rows whose names match and whose declared spans contain the skin
-    /// body. Sorted by archive path (ordinal-ignore-case), then input order.
-    /// </summary>
+    // Logical rows whose names match and whose spans contain the skin body,
+    // sorted by archive path then input order.
     public IReadOnlyList<AssetEntry> Occurrences { get; init; } = Array.Empty<AssetEntry>();
 
     public ulong NameHash => Row.NameHash;

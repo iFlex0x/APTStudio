@@ -6,8 +6,7 @@ using AptStudio.Core.Textures;
 
 namespace AptStudio.Core.Export;
 
-// LinteX maps slot 13 as R=metalness, G=normal X, B=roughness, A=normal Y.
-// See docs/formats.md for sample evidence and the normal-Y assumption.
+// Slot 13: metallic, normal X, roughness, normal Y.
 internal static class MaterialTextureExport
 {
     public static bool IsNonMetal(string? code) =>
@@ -17,7 +16,6 @@ internal static class MaterialTextureExport
             || code.Equals("CODE_EYE", StringComparison.Ordinal)
             || code.Equals("CODE_CORNEA", StringComparison.Ordinal));
 
-    // A populated BC3 alpha channel alone does not establish blending.
     public static bool UsesAlpha(string? code) =>
         code is not null
         && (code.Contains("HAIR", StringComparison.OrdinalIgnoreCase)

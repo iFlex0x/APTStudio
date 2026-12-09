@@ -8,10 +8,6 @@ public static class AsoboHash
 {
     private const ulong Polynomial = 0x42F0E1EBA9EA3693;
 
-    /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
-    /// <exception cref="ArgumentException">
-    /// <paramref name="text"/> contains a non-ASCII character.
-    /// </exception>
     public static ulong Compute(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -20,9 +16,7 @@ public static class AsoboHash
         {
             if (c > '\u007F')
             {
-                // The game hashes byte strings. Casting UTF-16 code units would
-                // silently alias distinct names, and no encoding is established
-                // for non-ASCII text, so reject it rather than invent one.
+                // The game hashes byte strings; no encoding is established for non-ASCII text.
                 throw new ArgumentException(
                     $"Asobo hash text must be ASCII; found U+{(int)c:X4}.", nameof(text));
             }

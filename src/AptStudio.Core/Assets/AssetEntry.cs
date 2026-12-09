@@ -14,14 +14,7 @@ public sealed record AssetEntry(
     BitmapHead? Bitmap,
     string? BodyError)
 {
-    /// <summary>
-    /// Weak source-change evidence captured when the row was cataloged; null
-    /// means unverified, not unchanged. It is not re-statted and does not detect
-    /// a same-length, timestamp-preserving replacement.
-    /// </summary>
-    /// <remarks>
-    /// This init property participates in record equality and formatting.
-    /// </remarks>
+    // Null means no revision was captured, not that the source is unchanged.
     public SourceRevision? Revision { get; init; }
 
     public ulong NameHash => Row.NameHash;
@@ -34,10 +27,6 @@ public sealed record AssetEntry(
 
     public bool IsBitmap => Row.ClassHash == AssetClass.Bitmap;
 
-    /// <summary>
-    /// The catalog resolved a nominal body and the row extent fits it; not proof
-    /// of object identity or decodability.
-    /// </summary>
     public bool BodyAvailable => BodyError is null;
 
     public TextureEntry? Texture =>

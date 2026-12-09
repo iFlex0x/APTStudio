@@ -3,13 +3,8 @@
 
 namespace AptStudio.Core.Assets;
 
-/// <summary>
-/// One revalidation policy for resolver results. A cached value is returned
-/// only while the caller's <c>isCurrent</c> predicate proves it still
-/// describes the source. Resolution runs outside the lock; a concurrent
-/// resolver that stored a still-current value wins, so callers never receive
-/// an older value than one already published.
-/// </summary>
+// Resolution runs outside the lock; a concurrent still-current value wins, so a caller
+// never receives a value older than one already published.
 internal sealed class CurrentValueCache<TKey, TValue>
     where TKey : notnull
 {

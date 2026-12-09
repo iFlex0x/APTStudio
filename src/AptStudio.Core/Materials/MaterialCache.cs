@@ -9,8 +9,7 @@ namespace AptStudio.Core.Materials;
 
 public static class MaterialCache
 {
-    // 4: the shared envelope stores the full archive path. Older envelopes are
-    // ignored and replaced in place under the same historical file name.
+    // 4: envelopes store the full archive path; older versions are discarded and replaced.
     private const uint FormatVersion = 4;
     private const int RecordSize = 36;
     private const int CancellationRowChunk = 4096;
@@ -36,8 +35,7 @@ public static class MaterialCache
             gameRoot);
     }
 
-    // Deterministic seam for the post-scan observation. The hook runs after
-    // MaterialScanner.Scan and before the post-scan stat. Production passes null.
+    // Hook runs after the scan and before the post-scan stat.
     internal static IReadOnlyList<MaterialHit> LoadOrScan(
         string archivePath,
         bool rebuild,
@@ -64,12 +62,6 @@ public static class MaterialCache
             afterScan);
     }
 
-    /// <summary>
-    /// Brackets one archive cache/scan observation with weak revisions. The
-    /// returned revision is usable only when the source observation was stable;
-    /// a change before, during or after the observation yields null so callers
-    /// cannot treat old rows as reusable current evidence.
-    /// </summary>
     internal static IReadOnlyList<MaterialHit> LoadOrScan(
         string archivePath,
         bool rebuild,
@@ -188,7 +180,7 @@ public static class MaterialCache
         {
             throw new InvalidDataException(
                 $"Material cache write has {hits.Count} rows, above the "
-                + $"{MaterialScanner.MaxHits}-row scanner policy.");
+                + $"{MaterialScanner.MaxHits}-row limit.");
         }
 
         byte[] payload = new byte[hits.Count * RecordSize];

@@ -19,15 +19,13 @@ internal sealed record TextureOccurrence(
 
     public string BodyArchiveName => Path.GetFileName(BodyArchivePath);
 
-    /// <summary>Stored catalog row extent; zero when the caller has no row.</summary>
     public long Extent { get; init; }
 
     public bool IsExternal => BodyPaths.IsExternalBody(ArchivePath, BodyArchivePath);
 }
 
 // Distinct-name counts are -1 when a navigation snapshot does not carry them;
-// the large view then reports the ratio as unavailable. The inspector always
-// supplies both values.
+// the large view then reports the ratio as unavailable.
 internal sealed record AnimationLargeState(
     ulong SkinHash,
     string SkinArchivePath,

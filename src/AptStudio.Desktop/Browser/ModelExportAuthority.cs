@@ -38,7 +38,7 @@ internal sealed class ModelExportAuthority(CancellationTokenSource cancellation)
             MovePermit permit = new();
             if (_revoked || !game.TryBeginCommit(out permit.SessionCommit))
             {
-                throw new OperationCanceledException("Model export authority was revoked.", token);
+                throw new OperationCanceledException("Model export was cancelled.", token);
             }
 
             // Once granted, the final move can finish. Revocation never waits

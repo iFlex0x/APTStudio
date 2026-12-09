@@ -3,17 +3,11 @@
 
 namespace AptStudio.Core.Textures;
 
-/// <summary>
-/// Bounds overlapping image allocations across texture workers. Hold the permit
-/// through rendering or encoding, where image-sized allocations can still occur.
-/// </summary>
+// Bounds overlapping image allocations; hold a permit through rendering or encoding.
 public sealed class TextureWorkLimiter : IDisposable
 {
-    /// <summary>
-    /// Measured 8192 texture operations peak near 1 GiB working set each. Two permits allow one
-    /// preview and one export while preventing the four-way overlap that measured near 3.9 GiB.
-    /// This is a resource policy, not a hard process-memory cap.
-    /// </summary>
+    // Two permits allow one preview and one export. This is a resource policy,
+    // not a hard process-memory cap.
     public const int DefaultLimit = 2;
 
     private static readonly TextureWorkLimiter SharedLimiter = new(DefaultLimit);
@@ -36,9 +30,7 @@ public sealed class TextureWorkLimiter : IDisposable
 
     public int WaitingCount => Volatile.Read(ref _waiting);
 
-    /// <summary>
-    /// Acquisitions must not be nested. A canceled wait does not consume a permit.
-    /// </summary>
+    // Acquisitions must not be nested; a canceled wait does not consume a permit.
     public Lease Acquire(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -55,9 +47,7 @@ public sealed class TextureWorkLimiter : IDisposable
         return new Lease(_gate);
     }
 
-    /// <summary>
-    /// Release all leases before disposing an owned limiter. The singleton lives for the process.
-    /// </summary>
+    // Release all leases before disposing an owned limiter; the singleton lives for the process.
     public void Dispose()
     {
         if (ReferenceEquals(this, SharedLimiter))

@@ -6,13 +6,7 @@ using System.Drawing;
 
 namespace AptStudio.Desktop.Browser;
 
-/// <summary>
-/// Owns published thumbnail bitmaps on one thread. Every bitmap inserted here is disposed by the
-/// store on eviction, <see cref="Clear"/> or <see cref="Dispose"/>; callers receive borrowed
-/// references and must not dispose them. Each published bitmap must have exactly one key; inserting
-/// the same instance under different keys is unsupported. All members, including <see cref="Dispose"/>,
-/// throw <see cref="InvalidOperationException"/> when called from a thread other than the constructing one.
-/// </summary>
+// Owns published bitmaps; callers receive borrowed references and must not dispose them.
 internal sealed class ThumbnailBitmapStore<TKey> : IDisposable
     where TKey : notnull
 {

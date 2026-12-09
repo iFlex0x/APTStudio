@@ -9,7 +9,7 @@ using AptStudio.Core.Textures;
 
 namespace AptStudio.Core.Links;
 
-/// <summary>Resolves draw order and body evidence without decoding bitmap pixels.</summary>
+// Resolves draw order and body identity without decoding bitmap pixels.
 public sealed class ModelDependencyResolver
 {
     private readonly Dictionary<ulong, List<MaterialEntry>> _materials;
@@ -114,7 +114,7 @@ public sealed class ModelDependencyResolver
                 {
                     diagnostics.Add(
                         $"the mesh declares {names} material name(s) for {drawCount} draws; "
-                        + "repeated material names are only established on split meshes.");
+                        + "repeated material names are only supported on split meshes.");
                 }
                 else
                 {
@@ -132,8 +132,8 @@ public sealed class ModelDependencyResolver
             else
             {
                 diagnostics.Add(
-                    "draw order cannot be established from the declared material names and "
-                    + "the supplied packet evidence.");
+                    "draw order cannot be determined from the declared material names and "
+                    + "the supplied packet data.");
             }
 
             return Result(
@@ -212,10 +212,8 @@ public sealed class ModelDependencyResolver
         return Result(request, kind, ordered: true, draws, diagnostics);
     }
 
-    /// <summary>
-    /// Cache reuse requires a matching captured revision for every contributing body.
-    /// First reads use <see cref="IsReadableRow"/>.
-    /// </summary>
+    // Reuse requires a matching captured revision for every contributing body;
+    // first reads use IsReadableRow.
     public static bool IsCurrent(ModelDependencyResolution resolution)
     {
         ArgumentNullException.ThrowIfNull(resolution);
@@ -236,7 +234,7 @@ public sealed class ModelDependencyResolver
 
         foreach (ModelDrawDependency draw in resolution.Draws)
         {
-            // An equivalent material candidate can change independently of the selected body.
+            // A candidate body can change independently of the selected body.
             if (draw.Material is { } material
                 && !IsVerifiedCurrentRow(material.ArchivePath, material.Revision))
             {
@@ -361,7 +359,7 @@ public sealed class ModelDependencyResolver
             catch (Exception ex) when (IsDataError(ex))
             {
                 diagnostics.Add(
-                    $"material 0x{name:X16} candidate {Describe(other)} is unreadable: "
+                    $"material 0x{name:X16} matching {Describe(other)} is unreadable: "
                     + ex.Message);
                 return new MaterialOutcome(
                     ModelMaterialKind.Unavailable, null, distinct, diagnostics);
@@ -386,8 +384,8 @@ public sealed class ModelDependencyResolver
             return MissingTexture(ModelTextureKind.MissingSlot);
         }
 
-        // A material stores a hash without an archive. All copies in the model's
-        // context must agree; if none exist there, compare all catalog copies.
+        // A material stores a hash without an archive; copies in the model's
+        // context must agree, otherwise all catalog copies are compared.
         BodyOccurrenceResolution resolution = _bitmapBodies.Resolve(
             slot.TextureHash,
             PreferredArchives(request, material.Archives),
@@ -409,7 +407,7 @@ public sealed class ModelDependencyResolver
             && (resolution.Kind is BodyOccurrenceKind.Single or BodyOccurrenceKind.Equivalent))
         {
             diagnostics.Add(
-                $"texture 0x{slot.TextureHash:X16} has no fully verified body; "
+                $"texture 0x{slot.TextureHash:X16} has no confirmed body; "
                 + "no occurrence was selected.");
         }
 
@@ -646,8 +644,8 @@ public sealed class ModelDependencyResolver
         return null;
     }
 
-    // First reads may proceed from an unverified source, but only a captured
-    // revision that still matches authorizes reuse of decoded evidence.
+    // First reads may proceed without a revision; reuse requires a captured
+    // revision that still matches.
     private static bool IsReadableRow(string bodyArchivePath, SourceRevision? revision) =>
         revision is not { } captured
         || captured.Matches(bodyArchivePath);

@@ -35,7 +35,7 @@ public sealed record BitmapHead(
     TextureFormat Format,
     long PayloadOffset)
 {
-    // Link header is 63 bytes on every measured row, so the fixed head read is 0x78.
+    // 0x78 is the 0x33 prefix plus the 63-byte link header, rounded up to 8.
     public const int HeaderSize = 0x78;
     public const uint LinkHeaderSize = 63;
     public const ulong ClassHash = 0xE9659CD1C3F3326D;
@@ -162,11 +162,8 @@ public sealed record BitmapHead(
         return total;
     }
 
-    // Canonical known-family size policy shared by the parser and the cache envelope.
-    // Callers must already have validated kind, width > 0, surfaces > 0,
-    // 1 <= mipCount <= 32, stored > 0 and the stored/body relation; this helper applies
-    // only the kind-conditional height, volume-format and chain checks. Unknown
-    // families are permissive and Volume kind keeps the existing unchecked layout path.
+    // Known families must match the stored chain exactly; unknown families and
+    // Volume kind are not size-checked.
     internal static void ValidateStoredChain(
         BitmapKind kind,
         int width,

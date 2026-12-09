@@ -8,10 +8,8 @@ using AptStudio.Core.Textures;
 
 namespace AptStudio.Core.Links;
 
-/// <summary>
-/// One material occurrence that stores a texture hash in the listed slots. This is hash-reference
-/// discovery, not evidence that the material uses a particular physical texture body.
-/// </summary>
+// A material occurrence that stores a texture hash in the listed slots. This is a
+// hash reference, not a binding to a physical texture body.
 public sealed record MaterialTextureUse(
     MaterialEntry Material,
     string Code,

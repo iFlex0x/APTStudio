@@ -25,7 +25,6 @@ public sealed record ModelExportPolicy(
     bool IncludeAuxiliary = false,
     bool ExportTextures = false);
 
-/// <summary>Assembles a GLB from catalog bodies without using preview state.</summary>
 public sealed class ModelAssetExporter(
     MeshBodyResolver meshBodies,
     ModelDependencyResolver? dependencies = null,
@@ -131,8 +130,8 @@ public sealed class ModelAssetExporter(
         List<GlbMaterial>? contextualMaterials = null;
         if (request.WantsRig || materialOrder is { Ordered: false })
         {
-            // Skin links identify a mesh hash. They cannot bind an explicitly
-            // selected body when other usable bodies for that hash disagree.
+            // Skin links name a mesh hash; they cannot bind a selected body when
+            // other usable bodies for that hash disagree.
             BodyOccurrenceResolution linkedMesh = meshBodies.Resolve(nameHash, request.Token);
             if (!linkedMesh.IsResolved || linkedMesh.IsFallback || linkedMesh.HasRejectedCandidates
                 || !BodyKey.TryCreate(mesh.Entry, out BodyKey selectedBody, out _)
@@ -189,7 +188,7 @@ public sealed class ModelAssetExporter(
             if (candidate is null)
             {
                 request.Partial(
-                    $"mesh 0x{nameHash:X16} has no unique authoritative skin binding; "
+                    $"mesh 0x{nameHash:X16} has no unique skin binding; "
                     + "rigged export was refused rather than fabricating a skeleton.");
                 return null;
             }
@@ -203,7 +202,7 @@ public sealed class ModelAssetExporter(
             }
 
             request.Add(
-                $"mesh 0x{nameHash:X16}: rigged from authoritative skin "
+                $"mesh 0x{nameHash:X16}: rigged from skin "
                 + $"0x{candidate.Link.NameHash:X16} part {candidate.Part.Index}, "
                 + $"skeleton 0x{binding.SkeletonRoot:X16}.");
 
@@ -211,7 +210,7 @@ public sealed class ModelAssetExporter(
             if (skeleton is null)
             {
                 request.Partial(
-                    $"skeleton 0x{binding.SkeletonRoot:X16} is not authoritatively available; "
+                    $"skeleton 0x{binding.SkeletonRoot:X16} is not available; "
                     + "rigged export was refused.");
                 return null;
             }
@@ -237,7 +236,7 @@ public sealed class ModelAssetExporter(
             if (matching.Count != 1)
             {
                 request.Partial(
-                    $"mesh 0x{nameHash:X16} has {matching.Count} authoritative skin parts; "
+                    $"mesh 0x{nameHash:X16} has {matching.Count} matching skin parts; "
                     + "rigged export requires exactly one.");
                 return null;
             }
@@ -306,7 +305,7 @@ public sealed class ModelAssetExporter(
             if (mesh.IsResolved && (mesh.Resolution.IsFallback || mesh.Resolution.HasRejectedCandidates))
             {
                 throw new InvalidDataException(
-                    $"mesh 0x{meshHash:X16} has rejected body candidates; rigged export was refused.");
+                    $"mesh 0x{meshHash:X16} has rejected bodies; rigged export was refused.");
             }
 
             return mesh.Geometry;
@@ -324,7 +323,7 @@ public sealed class ModelAssetExporter(
             {
                 request.Add(preview.BindingError ?? "skin has no available skeleton binding.");
                 request.Partial(
-                    $"skin 0x{nameHash:X16} has no authoritative skeleton; "
+                    $"skin 0x{nameHash:X16} has no skeleton; "
                     + "rigged export was refused. Use geometry or textured for a static export.");
                 return null;
             }
@@ -354,8 +353,8 @@ public sealed class ModelAssetExporter(
         Dictionary<int, ModelDependencyResolution?> controlMaskResolutions = new();
         if (request.WantsMaterials && request.Resolver is not null)
         {
-            // A measured eyebrow/eyelash texture can also cover sibling lash
-            // cards that have no control-mask attribute of their own.
+            // An eyebrow or eyelash texture can also cover sibling lash cards that
+            // have no control-mask attribute of their own.
             foreach (SkinPart part in expected)
             {
                 MeshOccurrenceReadResult mesh = Projection(part.MeshHash);
@@ -398,8 +397,6 @@ public sealed class ModelAssetExporter(
                 continue;
             }
 
-            // Effect-code omission is independent of the control-mask surface,
-            // so static modes also resolve when exclusion is enabled.
             ModelDependencyResolution? resolved = null;
             if (request.Resolver is not null
                 && (request.WantsMaterials || !request.Policy.IncludeAuxiliary))
@@ -460,7 +457,6 @@ public sealed class ModelAssetExporter(
         return request.Write(parts, glbSkeleton);
     }
 
-    // The neutral-texture and control-mask test is shared by every export mode.
     internal static HashSet<int> EffectOverlayDraws(ModelDependencyResolution? resolution)
     {
         HashSet<int> result = [];
@@ -578,7 +574,7 @@ public sealed class ModelAssetExporter(
                 or UnauthorizedAccessException or NotSupportedException)
             {
                 request.Partial(
-                    $"skin 0x{skinRow.NameHash:X16}: candidate binding is unreadable: {ex.Message}");
+                    $"skin 0x{skinRow.NameHash:X16}: skin binding is unreadable: {ex.Message}");
                 rejected = true;
                 continue;
             }
@@ -612,7 +608,7 @@ public sealed class ModelAssetExporter(
 
         if (request.WantsRig && rejected)
         {
-            request.Partial("A linked skin could not be checked for conflicting rig evidence.");
+            request.Partial("A linked skin could not be checked for conflicting rig data.");
             return null;
         }
 
@@ -823,10 +819,10 @@ public sealed class ModelAssetExporter(
             resolved = false;
         }
 
-        // Measured eyebrow and eyelash materials use CODE_DIFFUSE and a
-        // non-opaque base texture. The control-mask surface supplies the seed
-        // texture; sibling lash cards may use that same texture body without
-        // carrying the mask themselves. Unrelated diffuse materials stay opaque.
+        // Eyebrow and eyelash materials use CODE_DIFFUSE with a non-opaque base
+        // texture. The control-mask surface supplies the seed texture, which
+        // sibling lash cards may reuse without carrying the mask themselves.
+        // Unrelated diffuse materials stay opaque.
         bool faceAlpha = string.Equals(
                 draw.MaterialCode, "CODE_DIFFUSE", StringComparison.Ordinal)
             && basePixels is { } baseAlphaPixels
@@ -835,17 +831,17 @@ public sealed class ModelAssetExporter(
                 || (slotZero?.Texture is { } evidence
                     && evidence.AcceptedBodies.Any(faceAlphaBodies.Contains)));
 
-        // The measured eye-cover draw is CODE_CORNEA. One measured character
-        // stores the same neutral-white cover as CODE_DIFFUSE on a part that
-        // also contains the CODE_EYE draw.
+        // The eye-cover draw is CODE_CORNEA. Some characters store the same
+        // neutral-white cover as CODE_DIFFUSE on a part that also contains the
+        // CODE_EYE draw.
         bool corneaOverlay = draw.IsTransparentPreview && !isAuxiliary;
-        bool measuredEyeCover = !corneaOverlay
+        bool neutralEyeCover = !corneaOverlay
             && !isAuxiliary
             && eyePart
             && string.Equals(draw.MaterialCode, "CODE_DIFFUSE", StringComparison.Ordinal)
             && basePixels is { } coverPixels
             && coverPixels.IsOpaqueWhite();
-        bool transparentOverlay = corneaOverlay || measuredEyeCover;
+        bool transparentOverlay = corneaOverlay || neutralEyeCover;
         bool invisibleEyeCover = transparentOverlay && !request.Policy.IncludeAuxiliary;
 
         if (request.Policy.ExportTextures)
@@ -960,8 +956,8 @@ public sealed class ModelAssetExporter(
 
         if (invisibleEyeCover)
         {
-            // The ordinary render keeps the draw and its weights but publishes
-            // no surface inputs. Complete export retains the associated maps.
+            // The ordinary render keeps the draw and its weights but writes no
+            // surface inputs. A complete export keeps the associated maps.
             normalPng = null;
             ormPng = null;
             occlusionPng = null;
@@ -1150,7 +1146,7 @@ public sealed class ModelAssetExporter(
 
                 string? limitation = entry is null
                     ? candidates.Count > 0
-                        ? $"no selected body; {candidates.Count} candidate body/bodies preserved"
+                        ? $"no selected body; {candidates.Count} matching body/bodies preserved"
                         : "no selected texture"
                     : !TextureDecoder.CanDecodeMip0(entry.Head)
                         ? TextureDecoder.PreviewLimitation(entry.Head) ?? "unsupported texture"
@@ -1226,13 +1222,13 @@ public sealed class ModelAssetExporter(
                             manifest.AppendLine(
                                 $"-\t{texture.MaterialName:X16}\t{texture.Code}\t{texture.Slot}\t"
                                 + $"{texture.Binding}\t{texture.Hash:X16}\t-\t-\t"
-                                + "candidate has no parsed bitmap header");
+                                + "matching body has no parsed bitmap header");
                             continue;
                         }
 
                         WriteOne(
                             candidateEntry, candidateStem,
-                            "ambiguous candidate; no body selected");
+                            "ambiguous match; no body selected");
                         if (stopped)
                         {
                             return written;
@@ -1296,7 +1292,7 @@ public sealed class ModelAssetExporter(
                         stopped = true;
                         string reason = Token.IsCancellationRequested
                             ? "associated texture export cancelled"
-                            : "associated texture publication refused by authority";
+                            : "associated texture publication was refused";
                         Partial(
                             $"material 0x{texture.MaterialName:X16} slot {texture.Slot} "
                             + $"0x{texture.Hash:X16}: {reason}; the GLB is already published.");
@@ -1336,7 +1332,7 @@ public sealed class ModelAssetExporter(
             {
                 string reason = Token.IsCancellationRequested
                     ? "associated texture export cancelled"
-                    : "associated texture publication refused by authority";
+                    : "associated texture publication was refused";
                 Partial(
                     $"{reason} before the texture manifest was published after "
                     + $"{written} file(s); the GLB is already published.");

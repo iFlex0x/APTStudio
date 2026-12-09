@@ -65,11 +65,6 @@ public sealed record CatalogArchive
 
 }
 
-/// <summary>
-/// Classification for a catalog diagnostic. A two-argument
-/// <see cref="CatalogFailure"/> keeps <see cref="Unknown"/> because not every
-/// failure producer has a specific classification yet.
-/// </summary>
 public enum CatalogFailureKind
 {
     Unknown = 0,
@@ -84,15 +79,6 @@ public enum CatalogFailureKind
 
 public sealed record CatalogFailure(string Path, string Message)
 {
-    /// <summary>
-    /// Classification of this diagnostic. Defaults to
-    /// <see cref="CatalogFailureKind.Unknown"/>.
-    /// </summary>
-    /// <remarks>
-    /// <see cref="CatalogFailure"/> is a positional record; this non-positional
-    /// init property participates in record equality, <c>GetHashCode</c> and
-    /// <c>ToString</c>/<c>PrintMembers</c>.
-    /// </remarks>
     public CatalogFailureKind Kind { get; init; } = CatalogFailureKind.Unknown;
 }
 
@@ -163,14 +149,7 @@ public sealed record TextureCatalog
         int fileCount) =>
         new(archives, textures, failures, fileCount, owned: true);
 
-    /// <summary>
-    /// Scans every archive under the profile's asset roots, including optional
-    /// RTC/RTE folders when present. A missing required root is reported as an
-    /// unavailable root; an optional root that disappeared after detection is
-    /// ignored. Each archive is scanned strictly: one malformed bitmap row
-    /// records one archive failure and contributes no rows from that archive.
-    /// Callers that need per-row tolerance use <see cref="AssetCatalog"/>.
-    /// </summary>
+    // One malformed bitmap row fails its whole archive; AssetCatalog offers per-row tolerance.
     public static TextureCatalog Load(
         GameProfile profile,
         bool rebuildCache = false,

@@ -524,8 +524,7 @@ internal sealed class SkinCompositeView : Control
     private void FinishFrame()
     {
         _renderActive = false;
-        // Camera motion can replace the next frame, but must not cancel every
-        // in-flight render during a drag of a more expensive skin.
+        // Camera motion replaces the next frame without cancelling the in-flight render.
         if (_cameraPending && !_handleDestroyed && !IsDisposed)
         {
             RequestRender();

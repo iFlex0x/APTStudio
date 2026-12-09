@@ -41,11 +41,6 @@ public sealed record SkinBinding(
         return ReadWithHead(stream, archivePath, row, head);
     }
 
-    /// <summary>
-    /// Reads the link block with a header that the caller already read from the
-    /// same body. The caller must have matched the row name; this overload does
-    /// not reread or reparse the header.
-    /// </summary>
     internal static SkinBinding ReadWithHead(
         Stream stream,
         string archivePath,

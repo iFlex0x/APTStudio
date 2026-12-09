@@ -18,8 +18,7 @@ internal enum ChannelView
 
 internal sealed class PreviewControl : Control
 {
-    // A single projected region can cover a 4K inspector at 1:1 without
-    // retaining another full decoded mip. Larger viewports can draw uncached.
+    // Budget for the retained projected region; larger viewports draw uncached.
     private const int DisplayPixelBudget = 4 * 1024 * 1024;
 
     private Bitmap? _image;
@@ -68,10 +67,7 @@ internal sealed class PreviewControl : Control
 
     public bool HasImage => _image is not null;
 
-    /// <summary>
-    /// Takes ownership of <paramref name="image"/> and disposes the previous image on the calling
-    /// (UI) thread. Callers must not dispose the bitmap after handing it over.
-    /// </summary>
+    // Takes ownership of the bitmap; callers must not dispose it after handing it over.
     public void SetImage(Bitmap image)
     {
         ArgumentNullException.ThrowIfNull(image);
@@ -88,11 +84,7 @@ internal sealed class PreviewControl : Control
         Fit();
     }
 
-    /// <summary>
-    /// Drops the current image without raising <see cref="ZoomChanged"/>. Used when the owning
-    /// selection is being invalidated so a layout-driven Fit cannot publish the discarded image's
-    /// view under the new selection. Call on the UI thread, like <see cref="SetImage"/>.
-    /// </summary>
+    // Clears without raising ZoomChanged, so a layout-driven Fit cannot revive the old view.
     internal void ClearImage()
     {
         Bitmap? previous = _image;
@@ -371,7 +363,6 @@ internal sealed class PreviewControl : Control
         if (_scale < 0.5f)
         {
             // Keep a filtered power-of-two reduction across ordinary fit resizes.
-            // The original stays available for accurate crops and 1:1 inspection.
             if (_displayImage is not null && _displayReduction > 1
                 && _scale * _displayReduction is >= 0.3f and <= 1f)
             {
@@ -547,7 +538,7 @@ internal sealed class PreviewControl : Control
 
     private static ImageAttributes BuildAttributes(ChannelView view)
     {
-        // gdi+ maps rows to source channels and adds the last row as a constant.
+        // GDI+ maps rows to source channels and the last row adds a constant.
         float[][] rows = view switch
         {
             ChannelView.Rgb =>

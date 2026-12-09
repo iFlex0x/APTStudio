@@ -51,7 +51,7 @@ internal sealed class AssetGalleryView : Control
     private readonly VScrollBar _scroll = new() { Dock = DockStyle.Right };
     private readonly Dictionary<TextureEntry, int> _images = new();
     private readonly SortedSet<int> _selected = [];
-    private ResearchAsset[] _rows = [];
+    private AssetRow[] _rows = [];
     private ThumbnailCache? _cache;
     private ImageList? _imageList;
     private int _scrollY;
@@ -83,11 +83,11 @@ internal sealed class AssetGalleryView : Control
         Controls.Add(_scroll);
     }
 
-    internal ResearchAsset? Selected { get; private set; }
+    internal AssetRow? Selected { get; private set; }
     internal int SelectionCount => _selected.Count;
-    internal ResearchAsset[] SelectedRows => _selected.Select(index => _rows[index]).ToArray();
+    internal AssetRow[] SelectedRows => _selected.Select(index => _rows[index]).ToArray();
     internal int ScrollPosition => _scrollY;
-    internal event Action<ResearchAsset?>? SelectionChanged;
+    internal event Action<AssetRow?>? SelectionChanged;
     internal event Action? OpenRequested;
     internal int TileWidth => LogicalToDeviceUnits(_tileSize);
     internal int TileHeight => LogicalToDeviceUnits(_tileSize + 30);
@@ -101,7 +101,7 @@ internal sealed class AssetGalleryView : Control
     }
 
     internal void SetRows(
-        ResearchAsset[] rows, ResearchAsset? preferred, IReadOnlySet<ResearchAsset>? selection = null)
+        AssetRow[] rows, AssetRow? preferred, IReadOnlySet<AssetRow>? selection = null)
     {
         bool changed = !ReferenceEquals(_rows, rows);
         _rows = rows;
@@ -189,7 +189,7 @@ internal sealed class AssetGalleryView : Control
         using SolidBrush selected = new(Theme.Selection);
         for (int index = first; index <= last; index++)
         {
-            ResearchAsset row = _rows[index];
+            AssetRow row = _rows[index];
             Rectangle tile = Rectangle.Inflate(geometry.Bounds(index, _scrollY), -3, -3);
             bool selectedTile = _selected.Contains(index);
             if (selectedTile)
@@ -438,9 +438,8 @@ internal sealed class AssetGalleryView : Control
         {
             BeginInvoke(() =>
             {
-                // The pending flag and fault ownership are owner-thread affine.
-                // Ignore a continuation whose fault was superseded while the
-                // worker was exiting.
+                // The pending flag and fault ownership are owner-thread affine; ignore a
+                // continuation whose fault was superseded while the worker was exiting.
                 if (!ReferenceEquals(_recoveryFault, fault))
                 {
                     return;
@@ -501,7 +500,7 @@ internal sealed class AssetGalleryView : Control
 
         for (int index = Math.Max(0, first); index <= last; index++)
         {
-            ResearchAsset row = _rows[index];
+            AssetRow row = _rows[index];
             if (row.Texture is not { } texture || _images.ContainsKey(texture))
             {
                 continue;

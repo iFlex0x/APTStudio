@@ -38,7 +38,7 @@ internal sealed class ModelExportController(
     internal Task PendingMove => _exportAuthority?.PendingMove ?? Task.CompletedTask;
 
     internal async Task ExportAsync(
-        Form owner, ResearchAssets assets, IReadOnlyList<AssetEntry> rows, Func<bool> isCurrent,
+        Form owner, ExplorerAssets assets, IReadOnlyList<AssetEntry> rows, Func<bool> isCurrent,
         Action<string>? status = null)
     {
         GameSession game = assets.Game;
@@ -255,9 +255,9 @@ internal sealed class ModelExportController(
             {
                 1 => "UVs, PBR materials, normal/roughness maps and full-resolution base color. "
                     + "Auxiliary effect overlays are excluded unless requested.",
-                2 => "Requires an authoritative skeleton and skin weights. "
+                2 => "Requires a skeleton and skin weights. "
                     + "Auxiliary effect overlays are excluded unless requested.",
-                3 => "Requires an authoritative rig. Includes PBR materials and textures; "
+                3 => "Requires a rig. Includes PBR materials and textures; "
                     + "auxiliary effect overlays are excluded unless requested.",
                 _ => "Positions, triangles, normals and tangents. No materials or rig.",
             };

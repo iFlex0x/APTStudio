@@ -3,15 +3,8 @@
 
 namespace AptStudio.Core.Assets;
 
-/// <summary>
-/// Logical occurrence identity: name hash, physical body, owning archive,
-/// stored row extent and the captured source revision. The physical part uses
-/// <see cref="BodyKey.PhysicalComparer"/>; archive spellings compare ordinally,
-/// matching the physical-source rule. Class hash is deliberately not part of
-/// the key because the established browser contract shares one key rule across
-/// texture, mesh and skin rows; callers that need a class selector keep it
-/// beside the key.
-/// </summary>
+// Logical occurrence identity. Class hash is not part of the key because texture, mesh
+// and skin rows share one key rule; callers keep a class selector beside the key.
 public readonly struct AssetOccurrenceKey : IEquatable<AssetOccurrenceKey>
 {
     private readonly BodyKey _body;
@@ -35,13 +28,9 @@ public readonly struct AssetOccurrenceKey : IEquatable<AssetOccurrenceKey>
 
     public BodyKey Body => _body;
 
-    /// <summary>
-    /// Full lexical archive path that owns the catalog row. This is the
-    /// metadata archive, not necessarily the body source.
-    /// </summary>
+    // Metadata archive that owns the row, not necessarily the body source.
     public string ArchivePath => _archivePath ?? string.Empty;
 
-    /// <summary>Stored row extent in bytes, from the catalog row.</summary>
     public long Extent { get; }
 
     public SourceRevision? Revision { get; }
@@ -123,12 +112,7 @@ public readonly struct AssetOccurrenceKey : IEquatable<AssetOccurrenceKey>
     public static bool operator !=(AssetOccurrenceKey left, AssetOccurrenceKey right) =>
         !left.Equals(right);
 
-    /// <summary>
-    /// Lookup identity without the captured extent or revision. Navigation
-    /// state can name the archive, body and offset without carrying the row
-    /// extent or a revision, so index lookups use this comparer while preview
-    /// and export keys keep the full value.
-    /// </summary>
+    // Lookup identity without extent or revision.
     public static IEqualityComparer<AssetOccurrenceKey> LookupComparer { get; } =
         LookupKeyComparer.Instance;
 
@@ -151,10 +135,7 @@ public readonly struct AssetOccurrenceKey : IEquatable<AssetOccurrenceKey>
         }
     }
 
-    /// <summary>
-    /// Stable textual form for preview keys. Components cannot contain '|' in
-    /// a Windows file name, so the separator is unambiguous.
-    /// </summary>
+    // '|' cannot appear in a Windows file name, so the separator is unambiguous.
     public override string ToString()
     {
         string revision = Revision is { } captured

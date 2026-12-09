@@ -5,8 +5,7 @@ using AptStudio.Core.IO;
 
 namespace AptStudio.Core.Games;
 
-// Checks the path before temporary-file creation and before the move.
-// It does not pin filesystem identity; see docs/build.md.
+// Path checks bracket the temporary file; filesystem identity is not pinned.
 public sealed class OutputDestination
 {
     private readonly string _gameRoot;
@@ -34,7 +33,8 @@ public sealed class OutputDestination
         string root = Path.GetFullPath(gameRoot);
         OutputDestination destination = new(root, fullPath, overwrite);
 
-        // Path.GetFullPath can collapse ".." across a reparse point. Check the original spelling too.
+        // Path.GetFullPath can collapse ".." across a reparse point; check the original
+        // spelling too.
         destination.ThrowIfRefused(outputPath, fullPath);
         return destination;
     }
@@ -151,7 +151,7 @@ public sealed class OutputDestination
         if (classification == GameFolderClassification.Indeterminate)
         {
             throw new UnauthorizedAccessException(
-                "Refusing to write: cannot verify the destination (unsupported device path "
+                "Refusing to write: the destination cannot be resolved (unsupported device path "
                 + $"or unresolved reparse point): '{fullPath}'.");
         }
 

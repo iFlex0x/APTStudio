@@ -13,10 +13,6 @@ public sealed record SkinLinkData(
     int PartCount,
     IReadOnlyList<ulong> MeshLinks);
 
-/// <summary>
-/// Reads only the mesh links of a skin body. The full part parse needs mesh
-/// vertex counts; the reverse link index does not.
-/// </summary>
 public static class SkinLinkReader
 {
     private const int MaxMeshes = 1000;
@@ -44,11 +40,8 @@ public static class SkinLinkReader
         return ReadWithHead(stream, archivePath, row, head);
     }
 
-    /// <summary>
-    /// Decodes the links with a header that the caller already read from the
-    /// same body. The caller must have matched the row name; this overload does
-    /// not reread or reparse the header.
-    /// </summary>
+    // Uses a header the caller already read from the same body and matched to the
+    // row; it is not reread or reparsed.
     internal static SkinLinkData ReadWithHead(
         Stream stream,
         string archivePath,
@@ -68,8 +61,8 @@ public static class SkinLinkReader
         if (head.BodySize > ResourceLimits.SkinBodyBytes)
         {
             throw new InvalidDataException(
-                $"{source}: skin body {head.BodySize} exceeds the measured "
-                + $"{ResourceLimits.SkinBodyBytes}-byte cap.");
+                $"{source}: skin body {head.BodySize} exceeds the "
+                + $"{ResourceLimits.SkinBodyBytes}-byte limit.");
         }
 
         RowExtent.Check(stream, source, row, head.TotalSize);

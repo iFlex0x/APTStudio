@@ -21,8 +21,8 @@ internal sealed class InspectionPane : UserControl
     private readonly ListView _properties;
     private readonly TabPage _detailsPage = new("Properties") { Name = "Properties" };
     private CancellationTokenSource? _selection;
-    private ResearchTarget? _target;
-    private ResearchAssets? _assets;
+    private AssetTarget? _target;
+    private ExplorerAssets? _assets;
     private PreviewPipeline? _preview;
     private MaterialWorkspace? _material;
     private ModelWorkspace? _model;
@@ -30,8 +30,8 @@ internal sealed class InspectionPane : UserControl
     private WorkspaceNavigationState _state = new();
     private bool _collapsed;
     private bool _deferred;
-    private ResearchAssets? _pendingAssets;
-    private ResearchTarget? _pendingTarget;
+    private ExplorerAssets? _pendingAssets;
+    private AssetTarget? _pendingTarget;
     private WorkspaceNavigationState? _pendingState;
 
     internal InspectionPane(
@@ -66,8 +66,8 @@ internal sealed class InspectionPane : UserControl
         ShowSelection(null, null);
     }
 
-    internal event Action<ResearchTarget>? Navigate;
-    internal event Action<ResearchTarget, Func<bool>>? ExportRequested;
+    internal event Action<AssetTarget>? Navigate;
+    internal event Action<AssetTarget, Func<bool>>? ExportRequested;
     internal event Action<string>? Status;
 
     internal void PlayAudio() => _audio?.Play();
@@ -86,11 +86,8 @@ internal sealed class InspectionPane : UserControl
         _split.Panel2Collapsed = false;
     }
 
-    /// <summary>
-    /// The owning form can collapse the whole preview pane. Selections still update the
-    /// command target, but no canvas, workspace or dependent index is built until the
-    /// pane is visible again.
-    /// </summary>
+    // Selections still update the command target, but no canvas or workspace is built
+    // until the pane is visible again.
     internal void SetPreviewDeferred(bool deferred)
     {
         if (_deferred == deferred)
@@ -116,8 +113,8 @@ internal sealed class InspectionPane : UserControl
             return;
         }
 
-        ResearchAssets? assets = _pendingAssets;
-        ResearchTarget? target = _pendingTarget;
+        ExplorerAssets? assets = _pendingAssets;
+        AssetTarget? target = _pendingTarget;
         WorkspaceNavigationState? state = _pendingState;
         _pendingAssets = null;
         _pendingTarget = null;
@@ -132,8 +129,8 @@ internal sealed class InspectionPane : UserControl
     }
 
     internal void ShowSelection(
-        ResearchAssets? assets,
-        ResearchTarget? target,
+        ExplorerAssets? assets,
+        AssetTarget? target,
         WorkspaceNavigationState? state = null)
     {
         state ??= new WorkspaceNavigationState();
@@ -200,7 +197,7 @@ internal sealed class InspectionPane : UserControl
             return;
         }
 
-        ResearchAsset row = target.Asset;
+        AssetRow row = target.Asset;
         _title.Text = $"{row.Type}   {row.HashText}";
         Add("Hash", row.HashText);
         Add(row.Audio is null ? "Index archive" : "Soundbank", row.Archive);
@@ -286,7 +283,7 @@ internal sealed class InspectionPane : UserControl
                     child => Navigate?.Invoke(child));
                 material.ExportRequested += texture =>
                     ExportRequested?.Invoke(
-                        new ResearchTarget(new ResearchAsset(texture)),
+                        new AssetTarget(new AssetRow(texture)),
                         () => !IsDisposed
                             && !_selection!.IsCancellationRequested
                             && ReferenceEquals(_assets, assets)
@@ -436,7 +433,7 @@ internal sealed class InspectionPane : UserControl
         }
     }
 
-    private void AddTextureUses(ResearchAssets assets, ResearchAsset row, CancellationToken token)
+    private void AddTextureUses(ExplorerAssets assets, AssetRow row, CancellationToken token)
     {
         TabPage page = new("Used by") { Name = "Used by" };
         ListView list = _appearance.List("Texture users", ("Material", 155), ("Archive", 135),
@@ -445,21 +442,21 @@ internal sealed class InspectionPane : UserControl
         {
             if (list.SelectedItems.Count > 0 && list.SelectedItems[0].Tag is MaterialEntry material)
             {
-                Navigate?.Invoke(new ResearchTarget(new ResearchAsset(null, material)));
+                Navigate?.Invoke(new AssetTarget(new AssetRow(null, material)));
             }
         }));
         list.ItemActivate += (_, _) =>
         {
             if (list.SelectedItems.Count > 0 && list.SelectedItems[0].Tag is MaterialEntry material)
             {
-                Navigate?.Invoke(new ResearchTarget(new ResearchAsset(null, material)));
+                Navigate?.Invoke(new AssetTarget(new AssetRow(null, material)));
             }
         };
         page.Controls.AddRange([list, commands]);
         _appearance.Apply(page);
         _tabs.TabPages.Add(page);
-        // Selecting a texture does not imply opening its reverse-dependency tab. The
-        // first material catalog load can scan every archive, so start it on activation.
+        // Start the first catalog load on activation; selecting a texture does not
+        // open its reverse-dependency tab.
         LoadOnTabActivation(
             page,
             () => _ = AsyncFaults.Observe(
@@ -468,7 +465,7 @@ internal sealed class InspectionPane : UserControl
     }
 
     private static async Task LoadTextureUsesAsync(
-        ResearchAssets assets,
+        ExplorerAssets assets,
         ulong hash,
         TabPage page,
         ListView list,
@@ -508,8 +505,8 @@ internal sealed class InspectionPane : UserControl
                 });
             }
 
-            string? issue = ResearchAssets.CatalogDiagnostic("material catalog", assets.Materials?.Failures);
-            string? indexIssue = ResearchAssets.CatalogDiagnostic("texture use index", index.Failures);
+            string? issue = ExplorerAssets.CatalogDiagnostic("material catalog", assets.Materials?.Failures);
+            string? indexIssue = ExplorerAssets.CatalogDiagnostic("texture use index", index.Failures);
             if (issue is not null)
             {
                 list.Items.Add(new ListViewItem(["", issue, ""]));
@@ -523,7 +520,7 @@ internal sealed class InspectionPane : UserControl
                 ? $"Used by ({uses.Count:N0})"
                 : $"Used by ({uses.Count:N0}, partial)";
         }
-        catch (Exception error) when (ResearchAssets.ReadFault(error))
+        catch (Exception error) when (ExplorerAssets.ReadFault(error))
         {
             if (!token.IsCancellationRequested && !page.IsDisposed)
             {
@@ -534,7 +531,7 @@ internal sealed class InspectionPane : UserControl
     }
 
     private async Task NavigateToSkeletonAsync(
-        ResearchAssets assets,
+        ExplorerAssets assets,
         ulong root,
         CancellationToken token)
     {
@@ -547,7 +544,7 @@ internal sealed class InspectionPane : UserControl
         {
             return;
         }
-        catch (Exception error) when (ResearchAssets.ReadFault(error))
+        catch (Exception error) when (ExplorerAssets.ReadFault(error))
         {
             if (!token.IsCancellationRequested && !IsDisposed)
             {
@@ -575,7 +572,7 @@ internal sealed class InspectionPane : UserControl
             return;
         }
 
-        Navigate?.Invoke(new ResearchTarget(new ResearchAsset(null, null, null, entry)));
+        Navigate?.Invoke(new AssetTarget(new AssetRow(null, null, null, entry)));
     }
 
     private static string SkeletonResolutionMessage(
@@ -625,5 +622,3 @@ internal sealed class InspectionPane : UserControl
         base.Dispose(disposing);
     }
 }
-
-

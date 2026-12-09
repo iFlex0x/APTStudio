@@ -10,16 +10,8 @@ using AptStudio.Core.Textures;
 
 namespace AptStudio.Core.Animations;
 
-/// <summary>
-/// One skin that can preview an animation because the clip and skeleton share
-/// bone names. <see cref="Matched"/> counts distinct animation track names found
-/// in the skeleton, which is the number <see cref="AnimationClipBinding"/> can
-/// map; it is not a count of track records or skeleton slots. The clip counts
-/// describe the whole clip: <see cref="DuplicateTracks"/> is exactly
-/// <see cref="TotalTracks"/> - <see cref="UniqueTrackNames"/>, and the invariant
-/// Matched &lt;= UniqueTrackNames &lt;= TotalTracks holds for every candidate
-/// produced by <see cref="AnimationSkinCandidates.LoadWithDiagnostics"/>.
-/// </summary>
+// Matched counts distinct names the binding can map. Invariant: DuplicateTracks =
+// TotalTracks - UniqueTrackNames and Matched <= UniqueTrackNames <= TotalTracks.
 public sealed record AnimationSkinCandidate(
     ulong SkinHash,
     string SkinArchive,
@@ -31,18 +23,10 @@ public sealed record AnimationSkinCandidate(
     int DuplicateTracks,
     int SkeletonBones)
 {
-    /// <summary>
-    /// Skeleton occurrence this candidate was measured against. Discovery keeps
-    /// distinct same-hash occurrences separate; a null value only exists for
-    /// callers that construct candidates directly.
-    /// </summary>
+    // Discovery keeps same-hash skeleton occurrences separate.
     public AnimationSkeletonOccurrence? SkeletonOccurrence { get; init; }
 }
 
-/// <summary>
-/// One physical skeleton occurrence. <see cref="ArchivePath"/> and
-/// <see cref="Offset"/> are the catalog coordinates, not a preference rule.
-/// </summary>
 public sealed record AnimationSkeletonOccurrence(string ArchivePath, long Offset);
 
 public enum AnimationCandidateDiagnosticKind
@@ -56,23 +40,13 @@ public enum AnimationCandidateDiagnosticKind
     AnimationTableUnavailable,
 }
 
-/// <summary>
-/// A source-bound discovery diagnostic. Expected decode/scan failures are data,
-/// not programming errors; callers must not treat a partial search as a
-/// successful no-match.
-/// </summary>
 public sealed record AnimationCandidateDiagnostic(
     AnimationCandidateDiagnosticKind Kind,
     string? ArchivePath,
     long? Offset,
     string Message);
 
-/// <summary>
-/// Candidate rows plus the completeness of the search that produced them.
-/// <see cref="IsComplete"/> is false when a scan or expected decode failed, or
-/// when ambiguity prevented resolving a skeleton occurrence. A complete result
-/// with no candidates is a real no-match.
-/// </summary>
+// IsComplete false means a partial search; complete with no candidates is a real no-match.
 public sealed record AnimationSkinCandidateResult(
     IReadOnlyList<AnimationSkinCandidate> Candidates,
     IReadOnlyList<AnimationCandidateDiagnostic> Diagnostics,
@@ -154,9 +128,7 @@ public static class AnimationSkinCandidates
         }
 
         ulong[] animationBones = data.Bones.Select(bone => bone.NameHash).ToArray();
-        // Keep unavailable rows in the input: the index classifies them as
-        // Unavailable without opening a body, and losing that diagnostic would
-        // turn a partial skin search into an apparent exhaustive no-match.
+        // Keep unavailable rows in the input so they still produce a diagnostic.
         SkinSkeletonIndex skins = SkinSkeletonIndex.Load(assets, progress, cancellationToken);
         SkeletonCatalog catalog = SkeletonCatalog.Load(
             profile, false, progress, cancellationToken);
@@ -193,8 +165,7 @@ public static class AnimationSkinCandidates
             SkeletonBodyResolution resolution = skeletons.Resolve(skeletonRoot, cancellationToken);
             if (resolution.Kind == BodyOccurrenceKind.Missing)
             {
-                // A skin that names a root the completed catalog does not contain is
-                // a dangling reference, not an exhaustive no-match.
+                // A dangling root reference is not an exhaustive no-match.
                 complete = false;
                 diagnostics.Add(new AnimationCandidateDiagnostic(
                     AnimationCandidateDiagnosticKind.SkeletonMissing,
@@ -241,8 +212,7 @@ public static class AnimationSkinCandidates
             if (resolution.Kind == BodyOccurrenceKind.Single
                 && resolution.OccurrenceCount > 1)
             {
-                // The other occurrences did not decode. Keeping the only available
-                // body is a fallback, not proof that this occurrence is the intended one.
+                // The other occurrences did not decode; this is a fallback, not a proven choice.
                 complete = false;
                 diagnostics.Add(new AnimationCandidateDiagnostic(
                     AnimationCandidateDiagnosticKind.SkeletonAmbiguous,
@@ -316,14 +286,6 @@ public static class AnimationSkinCandidates
         return diagnostics.ToArray();
     }
 
-    /// <summary>
-    /// Ranks by distinct matched names, then by fewer distinct unmatched names
-    /// (equal matched names with fewer unique track names), then smaller skeleton,
-    /// skin hash and exact archive identity. Unmatched is UniqueTrackNames minus
-    /// Matched, so ascending unique names is the same as ascending unmatched names
-    /// at equal matched names. Ordinal archive comparison keeps case-variant
-    /// archive names distinct.
-    /// </summary>
     public static IReadOnlyList<AnimationSkinCandidate> Sort(
         IEnumerable<AnimationSkinCandidate> rows)
     {

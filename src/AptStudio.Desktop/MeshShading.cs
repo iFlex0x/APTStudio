@@ -6,10 +6,6 @@ using System.Numerics;
 
 namespace AptStudio.Desktop;
 
-/// <summary>
-/// Barycentric light interpolation shared by the mesh, skin and thumbnail rasterizers.
-/// Flat shading keeps its precomputed color so the per-pixel path stays allocation-free.
-/// </summary>
 internal readonly struct MeshShading
 {
     private readonly float _light0;

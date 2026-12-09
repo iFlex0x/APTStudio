@@ -10,9 +10,8 @@ public static class PngWriter
 {
     private static readonly byte[] Signature = [137, 80, 78, 71, 13, 10, 26, 10];
 
-    // IDAT payloads are bounded so a stream destination never needs the whole
-    // compressed image at once. The zlib stream itself is continuous across
-    // chunks; only the chunk framing and CRC are per chunk.
+    // The zlib stream is continuous across IDAT chunks; only the framing and
+    // CRC are per chunk.
     private const int MaxIdatChunkBytes = 64 * 1024;
 
     private const string CleanupFailureKey = "PngWriterCleanup";
@@ -45,10 +44,6 @@ public static class PngWriter
         WriteCore(output, width, height, channels: 4, colorType: 6, bitDepth: 8, rgba, copyRow: null);
     }
 
-    /// <summary>
-    /// Writes a single-channel 8-bit grayscale PNG for BC4 scalar textures.
-    /// R16 uses the 16-bit overload to preserve its stored samples.
-    /// </summary>
     public static byte[] EncodeGray(ReadOnlySpan<byte> gray, int width, int height)
     {
         using var output = new MemoryStream();
@@ -77,9 +72,7 @@ public static class PngWriter
         WriteCore(output, width, height, channels: 1, colorType: 0, bitDepth: 8, gray, copyRow: null);
     }
 
-    /// <summary>
-    /// Writes 16-bit grayscale samples in PNG's big-endian sample order.
-    /// </summary>
+    // Samples are in PNG's big-endian byte order.
     public static byte[] EncodeGray16(ReadOnlySpan<byte> gray16, int width, int height)
     {
         using var output = new MemoryStream();
@@ -110,10 +103,6 @@ public static class PngWriter
 
     internal delegate void RowWriter(int row, Span<byte> destination);
 
-    /// <summary>
-    /// Streams a PNG from a row callback so the caller never needs a contiguous image-sized RGBA
-    /// buffer. The callback fills exactly <c>width * 4</c> bytes for each row.
-    /// </summary>
     internal static void WriteRgbaRows(Stream output, int width, int height, RowWriter copyRow)
     {
         ArgumentNullException.ThrowIfNull(output);
@@ -182,8 +171,8 @@ public static class PngWriter
         }
         catch (Exception primary)
         {
-            // Stop the chunk writer before zlib cleanup so a failing destination
-            // cannot receive more bytes after the primary failure.
+            // Stop the chunk writer first so a failing destination receives no
+            // more bytes after the primary failure.
             idat.Abandon();
             if (zlib is not null)
             {
@@ -240,8 +229,6 @@ public static class PngWriter
 
         public override void Flush()
         {
-            // The buffer is bounded and Finish emits the final chunk. The zlib
-            // stream does not call this during normal writes.
         }
 
         public override int Read(byte[] buffer, int offset, int count) =>

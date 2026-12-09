@@ -12,10 +12,7 @@ public enum BodyOccurrenceKind
     Ambiguous,
 }
 
-/// <summary>
-/// Logical rows grouped by physical body path and offset. Unavailable aliases
-/// stay in the group for diagnostics.
-/// </summary>
+// Unavailable aliases stay in the group for diagnostics.
 public sealed class BodyOccurrence
 {
     public BodyOccurrence(BodyKey key, IEnumerable<AssetEntry> rows)
@@ -41,9 +38,7 @@ public sealed class BodyOccurrence
     public bool AnyAvailable => PreferredRow is not null;
 }
 
-/// <summary>
-/// An ambiguous set never has a <see cref="Representative"/>.
-/// </summary>
+// An ambiguous resolution never has a Representative.
 public sealed record BodyOccurrenceResolution(
     ulong ClassHash,
     ulong NameHash,
@@ -59,22 +54,12 @@ public sealed record BodyOccurrenceResolution(
 
     public AssetEntry? RepresentativeRow => SelectedRow ?? Representative?.PreferredRow;
 
-    /// <summary>
-    /// Only these accepted rows can authorize a selected occurrence.
-    /// </summary>
     public IReadOnlyList<AssetEntry> AcceptedRows { get; init; } = Array.Empty<AssetEntry>();
 
-    /// <summary>
-    /// The only decodable candidate was selected without proof of equivalence
-    /// to rejected occurrences.
-    /// </summary>
+    // The only decodable candidate was selected without proving equivalence to rejected ones.
     public bool IsFallback { get; init; }
 
-    /// <summary>
-    /// True when the resolution had to reject an unavailable, stale or
-    /// undecodable candidate. Consumers that require a fully proven binding
-    /// must not treat this as a clean resolution.
-    /// </summary>
+    // An unavailable, stale or undecodable candidate was rejected; this is not a clean resolution.
     public bool HasRejectedCandidates { get; init; }
 }
 
@@ -97,8 +82,7 @@ internal static class BodyOccurrenceGrouping
         {
             if (!BodyKey.TryCreate(pathOf(row), offsetOf(row), out BodyKey key, out string? keyError))
             {
-                // A silently dropped row can make an ambiguous hash look single
-                // or equivalent. Reject the malformed catalog input instead.
+                // Dropping the row would make an ambiguous hash look single or equivalent.
                 throw new InvalidDataException(
                     $"row body path or offset is invalid: {keyError}");
             }
@@ -123,11 +107,7 @@ internal static class BodyOccurrenceGrouping
     }
 }
 
-/// <summary>
-/// Groups catalog rows by logical class/name and physical body, then resolves a
-/// hash without an archive-order preference. Byte-identical copies are
-/// equivalent; differing decodable bodies are ambiguous.
-/// </summary>
+// No archive order is used as a preference; byte-identical copies are equivalent.
 public sealed class BodyOccurrenceIndex
 {
     private readonly Dictionary<(ulong ClassHash, ulong NameHash), IReadOnlyList<BodyOccurrence>> _byHash;
@@ -143,12 +123,6 @@ public sealed class BodyOccurrenceIndex
 
     public int Count => _byHash.Count;
 
-    /// <summary>
-    /// Groups entries by logical class/name and physical body. Every entry must
-    /// have a fully qualified body path and a non-negative offset; an invalid
-    /// row is rejected with <see cref="InvalidDataException"/> instead of being
-    /// silently omitted from occurrence counts.
-    /// </summary>
     public static BodyOccurrenceIndex Create(IEnumerable<AssetEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
@@ -203,11 +177,7 @@ public sealed class BodyOccurrenceIndex
     }
 }
 
-/// <summary>
-/// Applies the shared policy to one hash. A probe is optional; when supplied it
-/// is used when bodies differ or aliases disagree on their declared extent.
-/// A probe returns null for a usable row and an error message otherwise.
-/// </summary>
+// The probe returns null for a usable row and an error message otherwise.
 public static class BodyOccurrenceResolver
 {
     public static BodyOccurrenceResolution Resolve(
@@ -331,15 +301,8 @@ public static class BodyOccurrenceResolver
             diagnostics);
     }
 
-    /// <summary>
-    /// Resolves one hash while probing and comparing each decodable candidate
-    /// in a single pass. The stored-byte fast path is unchanged. This variant
-    /// exists for formats whose probe materializes the complete body: the body
-    /// can be compared with the first decodable candidate and released instead
-    /// of retaining one decoded body per occurrence. Probe and comparison must
-    /// apply the same decodability rule for this variant to preserve the
-    /// ordinary resolution outcome.
-    /// </summary>
+    // For probes that materialize the whole body: compare against the first candidate, then
+    // release it. Probe and comparison must apply the same decodability rule.
     internal static BodyOccurrenceResolution ResolveSequential(
         ulong classHash,
         ulong nameHash,
@@ -450,8 +413,6 @@ public static class BodyOccurrenceResolver
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
                 or InvalidDataException or NotSupportedException)
             {
-                // The probe records the per-body reason; a comparison failure
-                // is not a second diagnostic.
                 decodableEquivalent = false;
             }
         }
@@ -501,7 +462,7 @@ public static class BodyOccurrenceResolver
             {
                 diagnostics.Add(
                     $"only {Describe(decodable[0].Occurrence)} is decodable; using it as a fallback, "
-                    + "not as proof that it is the intended occurrence. "
+                    + "not as the intended occurrence. "
                     + string.Join(" ", probeErrors));
             }
             else if (probeErrors.Count > 0)
@@ -528,7 +489,7 @@ public static class BodyOccurrenceResolver
             if (probeErrors.Count > 0)
             {
                 diagnostics.Add(
-                    "failed candidates: " + string.Join(" ", probeErrors));
+                    "failed bodies: " + string.Join(" ", probeErrors));
             }
 
             return new BodyOccurrenceResolution(
@@ -604,13 +565,7 @@ public static class BodyOccurrenceResolver
         return available;
     }
 
-    /// <summary>
-    /// Revalidates every row revision used by a cached resolution. A
-    /// representative-only check would miss a changed sibling that
-    /// contributed to equivalence or to a diagnosed fallback. Every row must
-    /// carry a usable captured revision: a null or sentinel revision is
-    /// unverified, so it cannot authorize reuse of a cached resolution.
-    /// </summary>
+    // Every row must carry a usable revision: a missing one cannot keep a cached resolution.
     public static bool IsCurrent(
         IReadOnlyList<BodyOccurrence> occurrences,
         out string? detail)
@@ -619,9 +574,7 @@ public static class BodyOccurrenceResolver
         Dictionary<(string Path, SourceRevision Revision), bool> revisionMatches = new();
         foreach (BodyOccurrence occurrence in occurrences)
         {
-            // An unavailable row still has to be verified: it may become
-            // available at the same path, and a cached resolution that
-            // rejected it would otherwise outlive that change.
+            // An unavailable row may become available, so its revision is checked too.
             if (!TryAgreeOnRevision(
                     occurrence,
                     availableRowsOnly: false,
@@ -651,8 +604,7 @@ public static class BodyOccurrenceResolver
                 out SourceRevision captured,
                 out detail))
         {
-            // No usable revision is best-effort rather than stale. Disagreeing
-            // revisions are a rejected occurrence.
+            // A missing revision is best-effort, not stale; only disagreement rejects.
             return detail is not null;
         }
 
@@ -744,7 +696,7 @@ public static class BodyOccurrenceResolver
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
             or InvalidDataException)
         {
-            diagnostics.Add($"candidate bodies could not be compared: {ex.Message}.");
+            diagnostics.Add($"matching bodies could not be compared: {ex.Message}.");
             return false;
         }
     }
@@ -770,8 +722,6 @@ public static class BodyOccurrenceResolver
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
                 or InvalidDataException or NotSupportedException)
             {
-                // The probe path below records the per-body reason when one is
-                // requested; a comparison failure is not a second diagnostic.
                 return false;
             }
         }

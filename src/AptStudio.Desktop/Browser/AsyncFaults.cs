@@ -5,11 +5,7 @@ using System.Diagnostics;
 
 namespace AptStudio.Desktop.Browser;
 
-/// <summary>
-/// Observes detached background tasks so an unexpected exception is recorded instead of surfacing
-/// as an unobserved task exception. Expected operational failures stay handled at their call site;
-/// the continuation only writes diagnostics and never touches a control.
-/// </summary>
+// Observes detached tasks so faults are traced instead of becoming unobserved exceptions.
 internal static class AsyncFaults
 {
     public static Task Observe(Task task, string operation)

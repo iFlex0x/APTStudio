@@ -55,14 +55,9 @@ public sealed class MeshSurface
 
     public ImmutableArray<Vector2> Uvs { get; }
 
-    /// <summary>
-    /// Stride-32 R8G8B8A8_UNORM at vertex +28..31, in stored channel order.
-    /// </summary>
+    // Stored as R8G8B8A8_UNORM at +28..31; stride 36 reuses these bytes for UV2.
     public ImmutableArray<Vector4> Colors { get; }
 
-    /// <summary>
-    /// The stored color is present and differs from the all-<c>FF</c> sentinel.
-    /// </summary>
     public bool HasNonSentinelColors { get; }
 
     public static bool ContainsNonSentinelColor(IReadOnlyList<Vector4> colors)
@@ -79,10 +74,7 @@ public sealed class MeshSurface
         return false;
     }
 
-    /// <summary>
-    /// The stored color matches a control-mask shape from the sampled effect geometry.
-    /// Classification also requires a neutral-white texture; see docs/formats.md.
-    /// </summary>
+    // A color shape alone is not enough; classification also needs neutral-white slot 0.
     public bool HasAuxiliaryControlPattern { get; }
 
     private static bool HasControlRanges(Vector4[] colors)

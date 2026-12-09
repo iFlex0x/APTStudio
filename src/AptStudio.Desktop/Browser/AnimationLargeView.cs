@@ -57,8 +57,6 @@ internal sealed class AnimationLargeView : Panel
         _limitation.Height = 16;
         _limitation.Text = AnimationText.BindPoseOnly;
 
-        // The full warning and candidate diagnostics wrap instead of being ellipsized in
-        // one 16 px row. The short limitation above stays visible on its own line.
         _hint.Font = BrowserVisual.RowSmall;
         _hint.ForeColor = Theme.Muted;
         _hint.Dock = DockStyle.Top;
@@ -193,7 +191,7 @@ internal sealed class AnimationLargeView : Panel
                 $"preview skin 0x{state.SkinHash:X16}")
             : $"Bone names: counts unavailable · preview skin 0x{state.SkinHash:X16}";
         _hint.Text =
-            $"Rig fit not verified · skeleton 0x{state.SkeletonRoot:X16} · " +
+            $"Skeleton match is heuristic · skeleton 0x{state.SkeletonRoot:X16} · " +
             $"{state.SkeletonBones} bones · {AnimationText.AnimatedDeformationDisabled}";
         CancellationTokenSource cancel = new();
         CancellationTokenSource? previous = _loadCancel;

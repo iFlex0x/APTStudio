@@ -11,9 +11,7 @@ internal sealed class ThumbnailCache : IDisposable
 {
     private const int ThumbnailSize = 32;
     private const int CacheLimit = 512;
-    // The asset table clamps rows to >= 24 px, so a 2160 px client shows at most 90 rows. 256
-    // bounds the queued thumbnails to roughly 1.2 MiB at 34x34 while leaving room for larger DPI
-    // layouts.
+    // Keeps queued thumbnails bounded for tall, high-DPI layouts.
     private const int MaxVisibleJobs = 256;
     private const int FailureLimit = 2048;
     private const int FailureSuppressionThreshold = 2;
@@ -47,18 +45,10 @@ internal sealed class ThumbnailCache : IDisposable
 
     public event EventHandler? ThumbnailReady;
 
-    /// <summary>
-    /// Raised on the owner thread after an unexpected worker fault. The message is safe for status
-    /// display; <see cref="WorkerFault"/> keeps the diagnostic exception.
-    /// </summary>
     public event EventHandler<ThumbnailFault>? Faulted;
 
-    /// <summary>Raised on the owner thread after a successful recovery.</summary>
     public event EventHandler? Recovered;
 
-    /// <summary>
-    /// Cache-owned bitmaps. Callers may draw the returned reference but must not dispose it.
-    /// </summary>
     public Bitmap Placeholder => _worker.Placeholder;
 
     internal Task WorkerCompletion => _worker.WorkerCompletion;
@@ -83,10 +73,6 @@ internal sealed class ThumbnailCache : IDisposable
 
     internal IReadOnlyList<TextureEntry> VisibleSourcesForTest => _worker.VisibleSourcesForTest;
 
-    /// <summary>
-    /// Observes disposal directly; a GDI validity probe cannot distinguish a
-    /// disposed bitmap from one that is busy.
-    /// </summary>
     internal Action<Bitmap>? ProducerImageDisposedForTest
     {
         get => _worker.ProducerImageDisposedForTest;
@@ -99,10 +85,6 @@ internal sealed class ThumbnailCache : IDisposable
         set => _worker.ImageDisposedForTest = value;
     }
 
-    /// <summary>
-    /// Returns a borrowed cache or placeholder reference that stays valid until the next owner-thread
-    /// drain, eviction, clear, reset or dispose. Callers must not dispose it.
-    /// </summary>
     public Bitmap GetCached(TextureEntry texture)
     {
         ArgumentNullException.ThrowIfNull(texture);
@@ -111,12 +93,6 @@ internal sealed class ThumbnailCache : IDisposable
             : _worker.Placeholder;
     }
 
-    /// <summary>
-    /// Replaces the visible request set. Queued work that is no longer visible is dropped; work
-    /// already in flight stays valid and may publish. Duplicate keys and keys that are already
-    /// published, in flight or known to fail are skipped. Only the first
-    /// <see cref="MaxVisibleJobs"/> distinct rows are considered.
-    /// </summary>
     public void SetVisible(IReadOnlyList<TextureEntry> textures)
     {
         ArgumentNullException.ThrowIfNull(textures);
@@ -125,19 +101,8 @@ internal sealed class ThumbnailCache : IDisposable
 
     public void ClearVisible() => _worker.ClearVisible();
 
-    /// <summary>
-    /// Drops every visible, pending, failed and published thumbnail for the next catalogue. In-flight
-    /// results from the previous generation are disposed by the producer. Must run on the owner
-    /// thread outside a paint or thumbnail provider callback: clearing the store disposes bitmaps
-    /// that a paint may still be drawing. A faulted worker that already exited is recovered.
-    /// </summary>
     public void Reset() => _worker.Reset();
 
-    /// <summary>
-    /// Returns before a worker blocked in decode exits. Cleanup of the cancellation source, signal
-    /// and any late bitmap is transferred to the worker when it has not completed; process exit is
-    /// the final fallback. This is not a successful shutdown claim.
-    /// </summary>
     public void Dispose() => _worker.Dispose();
 
     internal bool TryRecover() => _worker.TryRecover();
@@ -147,9 +112,9 @@ internal sealed class ThumbnailCache : IDisposable
     private static Bitmap Decode(TextureEntry texture) =>
         TextureThumbnails.Produce(texture, ThumbnailSize, ThumbnailSize);
 
-    // The injected decoder is wrapped here rather than inside Decode so every decoder, including
-    // the test decoders, is gated by the shared source policy. This runs on the worker thread;
-    // GetCached and SetVisible run on the UI paint/scroll path and must not stat the source.
+    // The injected decoder is wrapped here so every decoder is gated by the shared source policy.
+    // This runs on the worker thread; GetCached and SetVisible stay on the UI paint/scroll path and
+    // must not stat the source.
     private static Bitmap? Produce(Func<TextureEntry, Bitmap?> decode, TextureEntry texture)
     {
         TextureSource.RequireCurrent(texture);
@@ -162,8 +127,7 @@ internal sealed class ThumbnailCache : IDisposable
         try
         {
             // A source that changed while the decoder ran must not publish. The producer owns the
-            // image until the worker accepts it, so dispose it before rethrowing; the worker then
-            // records an expected per-item failure and never sees this bitmap.
+            // image until the worker accepts it, so dispose it before rethrowing.
             TextureSource.RequireCurrent(texture);
         }
         catch
@@ -176,12 +140,11 @@ internal sealed class ThumbnailCache : IDisposable
     }
 
     // The head is part of the key so a same-path/offset entry whose metadata changed cannot reuse
-    // a bitmap decoded for different dimensions or storage. BitmapHead is an immutable record, so
-    // the key keeps the catalog instance without copying.
+    // a bitmap decoded for different dimensions or storage. BitmapHead is immutable, so the key
+    // keeps the catalog instance without copying.
     private static ThumbnailKey Key(TextureEntry texture) =>
         new(texture.ArchivePath, texture.Row.BodyOffset, texture.Revision, texture.Head);
 
-    // Tests inject a bitmap factory to reach the construction-cleanup path; production passes null.
     private static Bitmap CreatePlaceholder(Func<int, int, Bitmap>? create)
     {
         return BitmapSurface.Create(

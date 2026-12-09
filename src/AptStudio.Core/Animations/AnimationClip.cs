@@ -27,53 +27,24 @@ public sealed record AnimationClip(
     public IReadOnlyList<AnimationClipBone> Bones { get; } =
         PublishedList<AnimationClipBone>.Copy(Bones);
 
-    /// <summary>
-    /// Number of declared keys that are not present in the value stream. The
-    /// reader emits <see cref="FrameCount"/> samples for the first keys. The
-    /// final keys are a nominal group tail: their correspondence to decoded
-    /// frames is not established, so playback holds the last decoded frame.
-    /// </summary>
+    // Declared keys with no value-stream data; playback holds the last decoded frame.
     public int MissingTailFrames => HasVerifiedTiming || IsVerified
         ? 0
         : Math.Max(0, (int)Math.Min(KeyCount, (uint)int.MaxValue) - FrameCount);
 
-    /// <summary>Measured packed key rate: 30 or 60 keys per second.</summary>
+    // Keys per second: 30 or 60.
     public int KeyRate { get; init; } = 30;
 
-    /// <summary>
-    /// True when the clip came from the exact counted packed subrecord and its
-    /// node descriptors consumed exactly the stored bit range. Decoded sampled
-    /// transforms are verified against the shipped sampler. Pose application,
-    /// rig occurrence and renderer fidelity remain separate open questions.
-    /// </summary>
     public bool IsVerified { get; init; }
 
-    /// <summary>
-    /// True when the exact counted layout was decoded but one or more nodes
-    /// could not be read. Sampled transforms that are present are exact; the
-    /// clip is not a complete bone set.
-    /// </summary>
     public bool IsPartial { get; init; }
 
-    /// <summary>
-    /// True for a counted-layout clip, complete or partial. The 30/60 Hz key
-    /// grid and final-key clamp are established even when some nodes are
-    /// unreadable.
-    /// </summary>
     public bool HasVerifiedTiming { get; init; }
 
-    /// <summary>
-    /// True for the legacy inferred packed rotation preview. Its file origin,
-    /// key correspondence and/or input conversion are not established. The
-    /// output is diagnostic only; it is not supported playback.
-    /// </summary>
+    // Legacy preview: diagnostic only, not supported playback.
     public bool IsExperimental { get; init; }
 }
 
-/// <summary>
-/// Machine-readable outcome of a packed clip read. These classify decode-policy
-/// and metadata failures, not a corruption verdict.
-/// </summary>
 public enum AnimationClipReadKind
 {
     Decoded,
@@ -83,12 +54,6 @@ public enum AnimationClipReadKind
     DecodedBudgetExceeded,
 }
 
-/// <summary>
-/// Result of a classified clip read. <see cref="Clip"/> is non-null only when
-/// <see cref="Kind"/> is <see cref="AnimationClipReadKind.Decoded"/>;
-/// <see cref="Message"/> is empty for a decoded clip and the diagnostic text
-/// otherwise.
-/// </summary>
 public sealed record AnimationClipReadResult(
     AnimationClipReadKind Kind,
     AnimationClip? Clip,
@@ -109,27 +74,15 @@ public static class AnimationClipReader
     private const int TrailerBits = 94;
     private const int MaxValueBits = 24;
 
-    /// <summary>
-    /// Decoded quaternion allocation limit. The largest sample has 366,491 rotations
-    /// (about 5.6 MiB); the packed-body cap alone allows much larger decoded clips.
-    /// </summary>
     public const long MaxDecodedRotationBytes = 16L * 1024 * 1024;
 
     public const int QuaternionBytes = 4 * sizeof(float);
 
     public const long MaxDecodedRotations = MaxDecodedRotationBytes / QuaternionBytes;
 
-    /// <summary>
-    /// Reads a packed clip and classifies expected format failures instead of
-    /// throwing. Argument and unexpected programmer errors still propagate.
-    /// </summary>
     public static AnimationClipReadResult TryRead(AnimationData data, byte[] body) =>
         TryRead(data, body, CancellationToken.None);
 
-    /// <summary>
-    /// Cancellation propagates separately from format failures. Checks run before
-    /// allocation, per bone and every 4,096 frames; they do not cover prior body discovery.
-    /// </summary>
     public static AnimationClipReadResult TryRead(
         AnimationData data, byte[] body, CancellationToken cancellationToken)
     {
@@ -149,7 +102,6 @@ public static class AnimationClipReader
         }
         catch (InvalidDataException ex)
         {
-            // ReadBits reports the remaining expected malformed extent.
             return new AnimationClipReadResult(
                 AnimationClipReadKind.MalformedData,
                 null,
@@ -157,9 +109,6 @@ public static class AnimationClipReader
         }
     }
 
-    /// <summary>
-    /// Throws <see cref="InvalidDataException"/> for a non-decoded result.
-    /// </summary>
     public static AnimationClip Read(AnimationData data, byte[] body) =>
         Read(data, body, CancellationToken.None);
 
@@ -260,7 +209,7 @@ public static class AnimationClipReader
                 {
                     throw new ClassifiedReadException(
                         AnimationClipReadKind.DecodedBudgetExceeded,
-                        $"animation 0x{data.Head.NameHash:X16}: decoded rotation budget exceeded: "
+                        $"animation 0x{data.Head.NameHash:X16}: decoded rotation limit exceeded: "
                         + $"{projected} rotations exceeds {MaxDecodedRotations}.");
                 }
 
@@ -311,10 +260,6 @@ public static class AnimationClipReader
         AnimationBone Bone,
         Descriptor Rotation);
 
-    // Exact frame sampler path is 0x141857400 for frame tables; packed sampling
-    // uses 0x14184E5B0 -> 0x141851B00. This decoder follows the same descriptor
-    // grammar and grouped base/delta layout rather than treating a node's first
-    // 48 bits as a quaternion.
     private static Descriptor ReadDescriptor(
         byte[] body,
         AnimationPackedLayout layout,
@@ -408,7 +353,6 @@ public static class AnimationClipReader
         List<Quaternion> rotations = new(keys);
         for (int group = 0; group < groups; group++)
         {
-            // Each group starts at a 32-key boundary; check before its base sample.
             if ((group & 127) == 0)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -550,11 +494,6 @@ public static class AnimationClipReader
         long streamEnd = streamBit + data.PackedBits;
         long slots = 3L * (keys - groups);
 
-        // Preflight the aggregate decoded payload before any per-track list is
-        // allocated. The classifier is shared with the decode pass so the two
-        // passes cannot drift; only this pass may reject on the budget. The cap
-        // is checked inside the loop so a crafted caller-supplied list stops at
-        // the first bone that crosses it instead of being fully enumerated.
         long projectedRotations = 0;
         foreach (AnimationBone bone in data.Bones)
         {
@@ -587,8 +526,7 @@ public static class AnimationClipReader
                 continue;
             }
 
-            // Defensive re-check: data.Bones is publicly assignable and a
-            // caller-supplied list can change between the preflight and decode.
+            // data.Bones is caller-supplied and can change between the two passes.
             if (classification.Rotations > MaxDecodedRotations - decodedRotations)
             {
                 throw BudgetExceeded(data, decodedRotations + classification.Rotations);
@@ -605,7 +543,7 @@ public static class AnimationClipReader
             }
 
             long at = streamBit + bone.BitOffset;
-            // Legacy deltas accumulate in 64 bits; their group reset rules are unverified.
+            // Legacy deltas accumulate in 64 bits.
             long x = ReadBits(body, at, 16);
             long y = ReadBits(body, at + 16, 16);
             long z = ReadBits(body, at + 32, 16);
@@ -663,9 +601,6 @@ public static class AnimationClipReader
             PublishedList<AnimationClipBone>.Take(bones),
             unreadable)
         {
-            // Diagnostic preview only. The builder arithmetic is measured, but
-            // the file input transformation, key correspondence and runtime
-            // normalization are unverified.
             IsExperimental = true,
         };
     }
@@ -707,7 +642,7 @@ public static class AnimationClipReader
     private static ClassifiedReadException BudgetExceeded(AnimationData data, long rotations) =>
         new(
             AnimationClipReadKind.DecodedBudgetExceeded,
-            $"animation 0x{data.Head.NameHash:X16}: decoded rotation budget exceeded: projected "
+            $"animation 0x{data.Head.NameHash:X16}: decoded rotation limit exceeded: projected "
             + $"{rotations} rotations / {checked(rotations * QuaternionBytes)} bytes exceeds "
             + $"{MaxDecodedRotations} rotations / {MaxDecodedRotationBytes} bytes.");
 
@@ -767,10 +702,8 @@ public static class AnimationClipReader
         public AnimationClipReadKind Kind { get; }
     }
 
-    // The runtime builder (0x141DB5160 in the measured build) uses unsigned
-    // offset-binary input and sqrt(abs(1 - x*x - y*y - z*z)). The abs matters
-    // for over-unit triples. Runtime output is unnormalized; SkinDeformer
-    // requires a unit quaternion. Legacy file-to-runtime mapping remains inferred.
+    // Abs covers over-unit triples. Output is normalized because SkinDeformer
+    // requires a unit quaternion.
     internal static Quaternion BuildQuat(long x, long y, long z, ulong nameHash) =>
         BuildQuat(x, y, z, 16, nameHash);
 
@@ -836,9 +769,7 @@ public static class AnimationClipReader
 
 public sealed class AnimationClipBinding
 {
-    // Mirrors SkinDeformer's API-domain rotation margin so a clip accepted here
-    // cannot be rejected later by the deformation boundary. Decoded tracks stay
-    // inside 1e-6. Keep the two constants in sync.
+    // Mirrors SkinDeformer's rotation margin; keep the two constants in sync.
     private const float RotationLengthSquaredTolerance = 1e-3f;
 
     private readonly AnimationClip _clip;
@@ -854,10 +785,8 @@ public sealed class AnimationClipBinding
 
     public int KeyCount => (int)Math.Min(_clip.KeyCount, (uint)int.MaxValue);
 
-    /// <summary>Declared keys at the end that the value stream does not carry; held nominally.</summary>
     public int MissingTailFrames => _clip.MissingTailFrames;
 
-    /// <summary>Measured 30/60 Hz key rate for counted-layout clips.</summary>
     public int KeyRate => _clip.KeyRate;
 
     public bool IsExperimental => _clip.IsExperimental;
@@ -872,12 +801,6 @@ public sealed class AnimationClipBinding
 
     public int MappedBones => _tracks.Count(track => track >= 0);
 
-    /// <summary>
-    /// Binds a clip to a skeleton and validates the clip's sampling invariants at
-    /// this public boundary. A positional record can be constructed or rewritten
-    /// with <c>with</c>; rejecting here turns a late index or clamp failure into a
-    /// diagnostic that names the invalid invariant. Reader output always passes.
-    /// </summary>
     public static AnimationClipBinding Create(AnimationClip clip, SkeletonData skeleton)
     {
         ArgumentNullException.ThrowIfNull(clip);
@@ -930,9 +853,7 @@ public sealed class AnimationClipBinding
                 throw new InvalidDataException($"animation clip bone {index} is missing.");
             }
 
-            // A static block keeps one key for the whole clip and sampling clamps
-            // later keys to the last one, so a short track is valid; an empty
-            // track is not.
+            // A short track is valid because sampling clamps to its last key; empty is not.
             if (bone.Rotations.Count == 0)
             {
                 throw new InvalidDataException(
@@ -964,11 +885,6 @@ public sealed class AnimationClipBinding
         }
     }
 
-    /// <summary>
-    /// Samples one rotation per skeleton bone, preserving track presence:
-    /// null for an unmapped bone and the sampled quaternion (including an
-    /// explicit identity) for a mapped track.
-    /// </summary>
     public Quaternion?[] SampleTracks(int frame)
     {
         Quaternion?[] rotations = new Quaternion?[_tracks.Length];
@@ -976,10 +892,6 @@ public sealed class AnimationClipBinding
         return rotations;
     }
 
-    /// <summary>
-    /// Samples into a caller-owned per-skeleton buffer so pose playback does not
-    /// allocate a new track array for every frame.
-    /// </summary>
     public void SampleTracksInto(Quaternion?[] target, int frame)
     {
         ArgumentNullException.ThrowIfNull(target);

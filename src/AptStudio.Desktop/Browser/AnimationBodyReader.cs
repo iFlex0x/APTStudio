@@ -6,11 +6,6 @@ using AptStudio.Core.Assets;
 
 namespace AptStudio.Desktop.Browser;
 
-/// <summary>
-/// Worker-side animation body read shared by the inspector and both pose
-/// preview paths. Availability is checked before opening the body so an
-/// unavailable external body reports its recorded cause instead of a file error.
-/// </summary>
 internal static class AnimationBodyReader
 {
     public static AnimationBody Read(

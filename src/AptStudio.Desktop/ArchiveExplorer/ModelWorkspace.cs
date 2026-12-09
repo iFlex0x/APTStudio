@@ -15,12 +15,12 @@ internal sealed class ModelWorkspace : UserControl
     private const string PreviewLimitation =
         "inspection render; stored normals where present, slot 0 RGB only; "
         + "alpha, blend and decal layers are not applied";
-    private readonly ResearchAssets _assets;
-    private readonly ResearchTarget _target;
+    private readonly ExplorerAssets _assets;
+    private readonly AssetTarget _target;
     private readonly WorkspaceNavigationState _initialState;
     private readonly CancellationToken _lifetime;
     private readonly Action<string, string> _property;
-    private readonly Action<ResearchTarget> _open;
+    private readonly Action<AssetTarget> _open;
     private readonly PreviewPipeline _pipeline;
     private readonly ListView _links;
     private readonly ListView? _usedBy;
@@ -41,9 +41,9 @@ internal sealed class ModelWorkspace : UserControl
     private Task? _usesTask;
 
     internal ModelWorkspace(
-        ExplorerAppearance appearance, ResearchAssets assets, PreviewPipeline pipeline,
-        ResearchTarget target, WorkspaceNavigationState? state, CancellationToken lifetime,
-        Action<string, string> property, Action<ResearchTarget> open)
+        ExplorerAppearance appearance, ExplorerAssets assets, PreviewPipeline pipeline,
+        AssetTarget target, WorkspaceNavigationState? state, CancellationToken lifetime,
+        Action<string, string> property, Action<AssetTarget> open)
     {
         _assets = assets;
         _target = target;
@@ -141,9 +141,8 @@ internal sealed class ModelWorkspace : UserControl
         }
         catch (OperationCanceledException)
         {
-            // Superseded or externally canceled loads are not presentation failures.
         }
-        catch (Exception error) when (ResearchAssets.ReadFault(error))
+        catch (Exception error) when (ExplorerAssets.ReadFault(error))
         {
             if (Current)
             {
@@ -153,8 +152,6 @@ internal sealed class ModelWorkspace : UserControl
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            // Unexpected failures keep the workspace truthful instead of leaving a
-            // "Loading…/Resolving textures…" label behind after the task ends.
             if (Current)
             {
                 _message.Text = $"Unexpected preview failure: {error.Message}";
@@ -236,7 +233,7 @@ internal sealed class ModelWorkspace : UserControl
                 + (unresolved > 0 ? $" · {unresolved:N0} unresolved" : "")
             : hidden > 0
                 ? $"{hidden:N0}/{surface.Draws.Count:N0} transparent · shaded"
-                : "Shaded · no verified texture";
+                : "Shaded · no resolved texture";
         _property("Shading", _state.Text);
         _property("Preview shading", PreviewLimitation);
         if (result is { Diagnostics.Count: > 0 } diagnosed)
@@ -293,9 +290,8 @@ internal sealed class ModelWorkspace : UserControl
                 || !resolution.AcceptedRows.Any(row => SameOccurrence(row, entry))
                 || !Current)
             {
-                // Keep the surface so the dependency resolver can report the
-                // exact draw/name/packet mismatch instead of hiding it behind
-                // a generic shaded preview.
+                // Keep the surface so the resolver can report the exact
+                // draw/name/packet mismatch instead of a generic shaded preview.
                 return ModelPreviewSources.Direct(entry, surface);
             }
 
@@ -344,7 +340,7 @@ internal sealed class ModelWorkspace : UserControl
                 ? ModelPreviewSources.Direct(entry, surface)
                 : ModelPreviewSources.Owned(entry, surface, chosen);
         }
-        catch (Exception error) when (ResearchAssets.ReadFault(error)
+        catch (Exception error) when (ExplorerAssets.ReadFault(error)
             || error is AmbiguousBodyException)
         {
             return ModelPreviewSources.Direct(entry, surface);
@@ -376,7 +372,7 @@ internal sealed class ModelWorkspace : UserControl
             });
         }
 
-        if (ResearchAssets.CatalogDiagnostic("skin link index", _assets.SkinLinks?.Failures) is { } issue)
+        if (ExplorerAssets.CatalogDiagnostic("skin link index", _assets.SkinLinks?.Failures) is { } issue)
         {
             _usedBy.Items.Add(new ListViewItem(["", issue, "", ""]));
             _property("Skinned by", $"{uses.Count:N0} (partial)");
@@ -396,7 +392,7 @@ internal sealed class ModelWorkspace : UserControl
                 foreach (MaterialEntry candidate in (_assets.Materials?.Entries ?? [])
                     .Where(row => row.NameHash == hash))
                 {
-                    AddLink("Material candidate", new ResearchAsset(null, candidate));
+                    AddLink("Material match", new AssetRow(null, candidate));
                 }
             }
 
@@ -407,33 +403,33 @@ internal sealed class ModelWorkspace : UserControl
         {
             if (draw.Material is { } material)
             {
-                AddLink("Material", new ResearchAsset(null, material));
+                AddLink("Material", new AssetRow(null, material));
             }
             else
             {
                 foreach (MaterialEntry candidate in draw.MaterialCandidates)
                 {
-                    AddLink("Material candidate", new ResearchAsset(null, candidate));
+                    AddLink("Material match", new AssetRow(null, candidate));
                 }
             }
 
             if (draw.Texture.Selected is { } texture)
             {
-                AddLink("Diffuse texture", new ResearchAsset(texture));
+                AddLink("Diffuse texture", new AssetRow(texture));
             }
             else
             {
                 foreach (AssetEntry candidate in draw.Texture.Candidates)
                 {
-                    AddLink("Texture candidate", new ResearchAsset(candidate));
+                    AddLink("Texture match", new AssetRow(candidate));
                 }
             }
         }
     }
 
-    private void AddLink(string role, ResearchAsset asset)
+    private void AddLink(string role, AssetRow asset)
     {
-        ResearchTarget target = new(asset);
+        AssetTarget target = new(asset);
         if (_links.Items.Cast<ListViewItem>().Any(item => Equals(item.Tag, target)))
         {
             return;
@@ -483,7 +479,7 @@ internal sealed class ModelWorkspace : UserControl
                 [$"{part.Row.Index}", $"0x{part.Row.MeshHash:X16}", $"{part.Row.Vertices:N0}",
                     $"0x{part.Row.MaterialHash:X16}", mesh is null ? "Unresolved" : Path.GetFileName(mesh.ArchivePath)])
             {
-                Tag = mesh is null ? null : new ResearchTarget(new ResearchAsset(mesh), skin, i),
+                Tag = mesh is null ? null : new AssetTarget(new AssetRow(mesh), skin, i),
             });
             if (mesh is not null && part.Mesh.Surface is { } surface
                 && ModelPreviewSources.SkinPart(mesh, surface, entry, part.Row.Index, part.Packets) is { } context)
@@ -506,8 +502,6 @@ internal sealed class ModelWorkspace : UserControl
             _links.EnsureVisible(selectedPart);
         }
 
-        // Render once with the final texture set. Showing an untextured
-        // composite first would make the same 74-part body render twice.
         _message.Text = "Resolving textures…";
         _state.Text = $"{parts.Length:N0} parts · resolving textures…";
         PreviewTextureOutcome result = await _pipeline.ResolveSkinTexturesAsync(skin, skin.Key,
@@ -591,7 +585,7 @@ internal sealed class ModelWorkspace : UserControl
 
     private void OpenSelected()
     {
-        if (_links.SelectedItems.Count > 0 && _links.SelectedItems[0].Tag is ResearchTarget target)
+        if (_links.SelectedItems.Count > 0 && _links.SelectedItems[0].Tag is AssetTarget target)
         {
             _open(target);
         }
@@ -601,7 +595,7 @@ internal sealed class ModelWorkspace : UserControl
     {
         if (_usedBy is { SelectedItems.Count: > 0 } list && list.SelectedItems[0].Tag is SkinLinkEntry use)
         {
-            _open(new ResearchTarget(new ResearchAsset(use.Row)));
+            _open(new AssetTarget(new AssetRow(use.Row)));
         }
     }
 

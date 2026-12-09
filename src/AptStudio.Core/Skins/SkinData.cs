@@ -196,8 +196,7 @@ public sealed class SkinData
             return new SkinWeightBuffer(0, 0, Array.Empty<ushort>(), Array.Empty<ushort>());
         }
 
-        // A parsed part with vertices always has a positive data offset; a zero or
-        // negative offset is a crafted record, not an empty part.
+        // A parsed part with vertices always has a positive data offset.
         if (part.DataOffset <= 0)
         {
             throw new InvalidDataException(
@@ -206,7 +205,7 @@ public sealed class SkinData
 
         if (part.Stride is not (12 or 16 or 32))
         {
-            throw new InvalidDataException($"part {part.Index}: stride {part.Stride} is not measured.");
+            throw new InvalidDataException($"part {part.Index}: unsupported stride {part.Stride}.");
         }
 
         long end = part.DataOffset + (long)part.VertexCount * part.Stride
@@ -427,8 +426,8 @@ public sealed class SkinData
             }
         }
 
-        // Multi-draw parts may carry named morph records, so their packet size is
-        // variable. The exact walk to the weight header is the measured anchor.
+        // Multi-draw parts may carry named morph records, so packet size is variable;
+        // the walk must land exactly on the weight header.
         return drawCount >= 2
             && TryReadMorphPackets(
                 body, block, from, drawCount, splitDrawSets, out packets, out material,

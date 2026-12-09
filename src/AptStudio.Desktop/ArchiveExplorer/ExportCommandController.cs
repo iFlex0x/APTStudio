@@ -5,12 +5,6 @@ using AptStudio.Desktop.Browser;
 
 namespace AptStudio.Desktop.ArchiveExplorer;
 
-/// <summary>
-/// Owns the shared single/batch command state for the export controllers.
-/// Each controller keeps its own dialog and export pipeline; this type only prevents two
-/// commands from running at once and gives the active batch one lifetime-linked cancellation
-/// source that the controller disposes after its worker ends.
-/// </summary>
 internal abstract class ExportCommandController : IDisposable
 {
     private readonly Func<GameSession?> _session;

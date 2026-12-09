@@ -13,8 +13,7 @@ internal sealed record SurfaceTextureSource(
     IReadOnlyList<DecodedTexture?> Textures,
     IReadOnlyList<int>? HiddenDraws = null);
 
-// Per-triangle texture binding for the software previews. Draws keep their own
-// texture, so adjacent groups never share a sample.
+// Per-triangle texture binding; each draw keeps its own texture.
 internal sealed class SurfaceTextures
 {
     private readonly ImmutableArray<Vector2> _uvs;
@@ -170,8 +169,7 @@ internal sealed class SurfaceTextures
         float.IsFinite(uv.X) && float.IsFinite(uv.Y);
 }
 
-// One triangle of perspective-correct UV sampling. The rasterizer hands over
-// screen barycentrics only; reciprocal clip W is applied here.
+// Perspective-correct UV sampling from screen barycentrics and reciprocal clip W.
 internal readonly struct SurfaceTriangle
 {
     public static readonly SurfaceTriangle Shaded = default;

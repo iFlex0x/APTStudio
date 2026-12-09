@@ -43,8 +43,6 @@ internal sealed class TextureCanvas : UserControl
         _export.Alignment = ToolStripItemAlignment.Right;
         _export.AccessibleName = "Export PNG";
         _export.ToolTipText = "Export this texture as PNG";
-        // Keep the export control out of overflow at ordinary inspector widths; less
-        // important view controls can overflow instead.
         _export.Overflow = ToolStripItemOverflow.Never;
         _tools = appearance.Bar(_mip,
             _channel, new ToolStripSeparator(),
@@ -121,7 +119,7 @@ internal sealed class TextureCanvas : UserControl
         _canvas.ShowMessage($"Reading mip {mip}…", error: false);
         try
         {
-            Bitmap bitmap = await Task.Run(() => ResearchAssets.Decode(texture, mip, request.Token), request.Token);
+            Bitmap bitmap = await Task.Run(() => ExplorerAssets.Decode(texture, mip, request.Token), request.Token);
             if (IsDisposed || request.IsCancellationRequested)
             {
                 bitmap.Dispose();
@@ -135,7 +133,7 @@ internal sealed class TextureCanvas : UserControl
         catch (OperationCanceledException)
         {
         }
-        catch (Exception error) when (ResearchAssets.ReadFault(error))
+        catch (Exception error) when (ExplorerAssets.ReadFault(error))
         {
             if (!IsDisposed && !request.IsCancellationRequested)
             {
@@ -172,5 +170,3 @@ internal sealed class TextureCanvas : UserControl
         base.Dispose(disposing);
     }
 }
-
-

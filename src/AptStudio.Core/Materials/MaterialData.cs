@@ -63,10 +63,7 @@ public sealed record MaterialData
 
     public uint Refs { get; init; }
 
-    /// <summary>
-    /// Slots are an owned read-only snapshot. A <c>with</c> expression that
-    /// replaces this property snapshots the replacement too.
-    /// </summary>
+    // Owned read-only snapshot; a with replacement snapshots the replacement too.
     public IReadOnlyList<MaterialSlot> Slots
     {
         get => _slots;
@@ -75,9 +72,7 @@ public sealed record MaterialData
 
     public ulong Signature { get; init; }
 
-    // Exact bytes before the required terminating NUL. Code is the ASCII
-    // projection used for display/search; high bytes appear there as '?'.
-    // Parse populates this; directly constructed records leave it empty.
+    // Exact bytes before the terminating NUL; Code is their ASCII projection ('?' for high bytes).
     public ReadOnlySpan<byte> CodeBytes => _codeBytes;
 
     public bool IsAnimation => Head.IsAnimation;
@@ -99,7 +94,7 @@ public sealed record MaterialData
         uint version = BinaryPrimitives.ReadUInt32LittleEndian(body.AsSpan(VersionOffset));
         if (version != 5)
         {
-            throw new InvalidDataException($"{source}: material version {version} is not measured.");
+            throw new InvalidDataException($"{source}: material version {version} is unsupported.");
         }
 
         int codeLength = (int)BinaryPrimitives.ReadUInt32LittleEndian(body.AsSpan(CodeLengthOffset));
@@ -125,9 +120,7 @@ public sealed record MaterialData
 
         ulong mask = BinaryPrimitives.ReadUInt64LittleEndian(body.AsSpan(tableAt));
         uint refs = BinaryPrimitives.ReadUInt32LittleEndian(body.AsSpan(tableAt + 8));
-        // Only bits 0..57 name slots. Higher bits and set bits with a zero hash
-        // are preserved in Mask; no retained evidence establishes a stricter
-        // reserved-bit or mask/slot bijection policy.
+        // Only bits 0..57 name slots; higher bits and zero-hash bits are preserved in Mask.
         ulong bitset = 0;
         List<MaterialSlot> slots = new();
         for (int index = 0; index < MaterialSlotRoles.Count; index++)

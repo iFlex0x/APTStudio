@@ -5,11 +5,6 @@ using BCnEncoder.Shared;
 
 namespace AptStudio.Core.Textures;
 
-/// <summary>
-/// Decoded mip pixels owned by the caller. The decoder's ColorRgba32 buffer stays private so
-/// preview and export callers can copy one row at a time into their destination without allocating
-/// a second image-sized RGBA array. The container owns only a managed array and needs no disposal.
-/// </summary>
 public sealed class DecodedTexturePixels
 {
     private readonly ColorRgba32[] _pixels;
@@ -41,7 +36,6 @@ public sealed class DecodedTexturePixels
 
     public bool HasGray16 => _gray16 is not null;
 
-    /// <summary>Creates 16-bit scalar pixels while retaining 8-bit display pixels.</summary>
     public static DecodedTexturePixels FromGray16(
         int mip, int width, int height, ReadOnlySpan<ushort> gray16)
     {
@@ -66,7 +60,6 @@ public sealed class DecodedTexturePixels
         return new DecodedTexturePixels(mip, width, height, pixels, values);
     }
 
-    /// <summary>Copies 16-bit samples in PNG's big-endian byte order.</summary>
     public byte[] ToGray16BigEndian()
     {
         if (_gray16 is null)
@@ -91,10 +84,6 @@ public sealed class DecodedTexturePixels
 
     public int Height { get; }
 
-    /// <summary>
-    /// Creates a container from existing RGBA bytes. This is a copying factory for callers outside
-    /// the decoder; the decode path uses the zero-copy internal constructor.
-    /// </summary>
     public static DecodedTexturePixels FromRgba(
         int mip, int width, int height, ReadOnlySpan<byte> rgba)
     {
@@ -116,7 +105,6 @@ public sealed class DecodedTexturePixels
         return new DecodedTexturePixels(mip, width, height, pixels);
     }
 
-    /// <summary>Copies one row in RGBA order, the PNG channel order.</summary>
     public void CopyRow(int row, Span<byte> destination)
     {
         if ((uint)row >= (uint)Height)
@@ -142,10 +130,7 @@ public sealed class DecodedTexturePixels
         }
     }
 
-    /// <summary>
-    /// True only for an opaque, uniformly white image. The decoder uses this to
-    /// classify the 0x06 neutral placeholder after reading the stored payload.
-    /// </summary>
+    // Opaque and uniformly white; used to identify the 0x06 neutral placeholder.
     public bool IsOpaqueWhite()
     {
         foreach (ColorRgba32 pixel in _pixels)
@@ -172,12 +157,6 @@ public sealed class DecodedTexturePixels
         return true;
     }
 
-    /// <summary>
-    /// Converts to caller-owned RGBA, box-downscaling only when a dimension is
-    /// above <paramref name="maxDimension"/>. The scaled path writes directly
-    /// from the decoder buffer, so a large preview does not allocate a second
-    /// full-size RGBA image before shrinking it.
-    /// </summary>
     public DecodedTexture ToRgba(int maxDimension)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxDimension, 1);
@@ -238,7 +217,6 @@ public sealed class DecodedTexturePixels
         return new DecodedTexture(Mip, targetWidth, targetHeight, rgba);
     }
 
-    /// <summary>Copies one row in BGRA order, the Format32bppArgb memory order GDI+ expects.</summary>
     public void CopyRowBgra(int row, Span<byte> destination)
     {
         if ((uint)row >= (uint)Height)

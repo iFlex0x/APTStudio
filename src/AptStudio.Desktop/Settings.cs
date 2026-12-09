@@ -9,8 +9,8 @@ using AptStudio.Core.IO;
 
 namespace AptStudio.Desktop;
 
-// Hold the per-file mutex across read-modify-write. Reads take the same mutex
-// so an open handle cannot block replacement or quarantine in another instance.
+// Hold the per-file mutex across read-modify-write. Reads take the same mutex so an
+// open handle cannot block replacement or quarantine in another instance.
 internal static class Settings
 {
     private const string LastGameRootKey = "lastGameRoot";
@@ -155,8 +155,8 @@ internal static class Settings
             }
             catch (AbandonedMutexException)
             {
-                // The previous owner exited while holding the lock. The file
-                // itself is still the last complete write, so proceed.
+                // The previous owner exited while holding the lock; the file is
+                // still the last complete write, so proceed.
                 held = true;
             }
 
@@ -183,18 +183,17 @@ internal static class Settings
 
     internal static string MutexName(string path)
     {
-        // Windows file names are case-insensitive by default. Normalizing the
-        // full path makes differently-cased references to the same settings
-        // file share this session's lock. This is not a general file identity:
-        // 8.3 names, junctions, substitutions and hard links can still alias.
+        // Windows paths are case-insensitive, so normalizing makes differently-cased
+        // references to the same file share this lock. 8.3 names, junctions,
+        // substitutions and hard links can still alias.
         string normalized = Path.GetFullPath(path).ToUpperInvariant();
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalized));
         return @"Local\APTStudio.Settings."
             + Convert.ToHexString(hash.AsSpan(0, 16));
     }
 
-    // The caller must hold the settings mutex. LoadForUpdate is the only place
-    // that may quarantine a malformed settings file.
+    // The caller must hold the settings mutex. This is the only place that may
+    // quarantine a malformed settings file.
     private static Dictionary<string, string> LoadForUpdate(
         string path,
         out bool canOverwrite)
@@ -224,8 +223,7 @@ internal static class Settings
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Do not replace a file that could not be read; the next successful
-            // read or an explicit repair can still recover its contents.
+            // Never replace a file that could not be read; it may still be recoverable.
             canOverwrite = false;
             SetDiagnostic($"Cannot read settings; refusing to overwrite: {ex.Message}");
             return new Dictionary<string, string>();
@@ -270,8 +268,8 @@ internal static class Settings
                 index++;
                 if (index >= MaxQuarantineSnapshots)
                 {
-                    // Refuse to overwrite an older malformed snapshot or the
-                    // original file. The caller will skip the settings write.
+                    // Refuse to overwrite an older snapshot or the original file;
+                    // the caller then skips the settings write.
                     return null;
                 }
 
@@ -302,8 +300,8 @@ internal static class Settings
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // A custom listener is a diagnostic sink. It must not fault the
-            // settings read or update that reports to it.
+            // A custom listener is a diagnostic sink; it must not fault the settings
+            // read or update that reports to it.
         }
     }
 }

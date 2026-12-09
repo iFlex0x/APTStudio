@@ -18,8 +18,8 @@ internal readonly struct ClipVertex
 
     public Vector2 Uv { get; }
 
-    // Object-space light scalar carried through clipping for smooth shading.
-    // The wireframe and flat-shaded paths leave it zero.
+    // Object-space light scalar carried through clipping; zero for wireframe and flat
+    // shading.
     public float Light { get; }
 }
 
@@ -27,10 +27,9 @@ internal readonly record struct ScreenLine(
     float X0, float Y0, float Z0,
     float X1, float Y1, float Z1);
 
-// Sutherland-Hodgman clipping in homogeneous clip space. The six planes are
-// the near/far and four side planes of the projection frustum, so the result
-// is already bounded for a screen-space rasterizer. UVs are interpolated in
-// clip space, which matches the triangle's linear object-space attributes.
+// Sutherland-Hodgman clipping against the near/far and four side frustum planes, so
+// the result is bounded for a screen-space rasterizer. UVs and light interpolate in
+// clip space, matching the triangle's linear object-space attributes.
 internal static class Clipper
 {
     public const int MaxPolygonVertices = 12;
