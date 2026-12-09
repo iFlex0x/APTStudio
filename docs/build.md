@@ -84,15 +84,12 @@ and hard links are not compared by filesystem identity.
 
 ## Desktop search
 
-Use `Ctrl+F` to focus search. Results update after a short pause; Enter submits
-immediately.
-
-Search accepts a full hexadecimal hash with or without `0x`, an unsigned
-decimal hash, or a bff filename such as `2568786561783138114.Skin_Z`. A bff
-filename restricts the result to its class. A bare 16-digit number checks both
-its decimal and hexadecimal values. Short hexadecimal fragments match within
-hexadecimal hashes; prefix an all-digit fragment with `0x` for the same
-behavior.
+Use `Ctrl+F` to focus search. Search accepts a full hexadecimal hash with or
+without `0x`, an unsigned decimal hash, or a bff filename such as
+`2568786561783138114.Skin_Z`. A bff filename restricts the result to its class.
+A bare 16-digit number checks both its decimal and hexadecimal values. Short
+hexadecimal fragments match within hexadecimal hashes; prefix an all-digit
+fragment with `0x` for the same behavior.
 
 Material codes match case-insensitively, including fragments such as `eye` and
 `cornea`. Results can include materials with the code, textures named in their

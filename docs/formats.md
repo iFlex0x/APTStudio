@@ -522,10 +522,9 @@ control-mask eyebrow or eyelash draw and is treated as the same alpha family.
 Other diffuse materials stay opaque even when their BC3 alpha is nonzero,
 because no general cutoff or blend rule is established.
 
-Cloth-fringe draws use a `CODE_SSS` material whose slot-0 atlas alpha is the only
-mask. A Blender control with that alpha connected and `BLEND` produces separate
-strands, but the material code does not establish the behavior. The exporter
-leaves this fringe opaque and reports the limitation.
+Cloth-fringe draws can use a `CODE_SSS` material whose slot-0 atlas alpha is the
+only mask. The material code does not establish an alpha rule, so the exporter
+leaves the fringe opaque and reports the limitation.
 
 Auxiliary effect overlays are omitted from the visible-model skin export. The
 pattern is neutral-white slot 0 plus a control-mask `+28..31` attribute:
@@ -862,10 +861,9 @@ Counted clips use the key grid in the diagnostic preview: frame `f` is at
 `f / keyRate`, the loop span is `keyCount / keyRate`, and the final key is held
 for one full interval before wrapping. That endpoint hold is a preview policy,
 not native interpolation. Legacy inferred clips use duration mapping. Pose
-application is not established: replacing bind-local rotation leaves substantial
-stretch, and a relative application `bindLocalR * sampled` reduces it but is not
-established. The desktop inspector disables animated deformation and presents
-clip metadata plus the bind pose; decoded rotations remain diagnostic output.
+application and the animation-rig occurrence are not established. The desktop
+inspector disables animated deformation and presents clip metadata plus the bind
+pose; decoded rotations remain diagnostic output.
 
 ### Frame-table encoding
 

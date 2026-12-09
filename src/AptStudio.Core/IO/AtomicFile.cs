@@ -283,10 +283,7 @@ public static class AtomicFile
     {
         try
         {
-            // The temp is ours by construction; deleting without an existence
-            // check also covers a candidate that another process already
-            // removed. A cleanup failure is recorded on the primary exception
-            // instead of replacing it.
+            // The temp is ours; a cleanup failure is attached to the primary exception.
             operations.DeleteFile(path);
         }
         catch (Exception cleanupFailure)

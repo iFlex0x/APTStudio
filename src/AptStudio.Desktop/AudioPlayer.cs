@@ -465,8 +465,6 @@ internal sealed class AudioPlayer : IDisposable
                 $"Audio playback was cancelled before the worker started.{detail}");
         }
 
-        // Test-only timing point after the worker is committed but before Play
-        // returns.
         _hooks?.AfterStart?.Invoke();
     }
 

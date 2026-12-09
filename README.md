@@ -45,10 +45,8 @@ stored under `%LOCALAPPDATA%\APTStudio`.
 
 ## Using the browser
 
-The browser opens with **All types**. The archive tree lists the game's
-archives, and the search box filters across the loaded catalog. Double-click a
-related asset to open its occurrence, and use `Alt+Left` / `Alt+Right` or the
-Back and Forward commands to move through the browse history.
+Double-click a related asset to open its occurrence, and use `Alt+Left` /
+`Alt+Right` or the Back and Forward commands to move through the browse history.
 
 Search accepts a 64-bit hexadecimal hash, an unsigned decimal hash, or a bff
 filename such as `2568786561783138114.Skin_Z`. A bff filename limits the result
@@ -104,8 +102,6 @@ Texture previews exclude volume, cube, multi-surface and unsupported linear
 layouts (`0x11`, `0x15`, `0x19`). Model previews use material slot 0 for base
 color and exclude BC4, BC5, BC6H and R16 from that slot. Skin previews and
 exports omit auxiliary effect overlays unless `--include-auxiliary` is used.
-Textures outside the model preview's 32 MiB residency budget are reported and
-omitted.
 
 Animation inspection supports clip metadata, possible skin matching and
 bind-pose display. Packed rotation decoding remains diagnostic. Animated

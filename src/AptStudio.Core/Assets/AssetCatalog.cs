@@ -200,8 +200,6 @@ public sealed class AssetCatalog
                     {
                         if ((index & (CancellationRowChunk - 1)) == 0)
                         {
-                            // Test hook for cancellation inside one large archive;
-                            // production passes null.
                             rowChunkEntering?.Invoke(index);
                             cancellationToken.ThrowIfCancellationRequested();
                         }

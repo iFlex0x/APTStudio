@@ -819,10 +819,8 @@ public sealed class ModelAssetExporter(
             resolved = false;
         }
 
-        // Eyebrow and eyelash materials use CODE_DIFFUSE with a non-opaque base
-        // texture. The control-mask surface supplies the seed texture, which
-        // sibling lash cards may reuse without carrying the mask themselves.
-        // Unrelated diffuse materials stay opaque.
+        // CODE_DIFFUSE with a non-opaque base is alpha only under a control mask
+        // or a shared slot-0 lash body.
         bool faceAlpha = string.Equals(
                 draw.MaterialCode, "CODE_DIFFUSE", StringComparison.Ordinal)
             && basePixels is { } baseAlphaPixels
@@ -831,9 +829,8 @@ public sealed class ModelAssetExporter(
                 || (slotZero?.Texture is { } evidence
                     && evidence.AcceptedBodies.Any(faceAlphaBodies.Contains)));
 
-        // The eye-cover draw is CODE_CORNEA. Some characters store the same
-        // neutral-white cover as CODE_DIFFUSE on a part that also contains the
-        // CODE_EYE draw.
+        // CODE_CORNEA, or neutral-white CODE_DIFFUSE beside CODE_EYE, is an
+        // invisible eye cover.
         bool corneaOverlay = draw.IsTransparentPreview && !isAuxiliary;
         bool neutralEyeCover = !corneaOverlay
             && !isAuxiliary
