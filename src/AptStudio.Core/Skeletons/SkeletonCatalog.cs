@@ -72,26 +72,11 @@ public sealed record SkeletonCatalog
         init => _failures = PublishedList<CatalogFailure>.Copy(value);
     }
 
-    // Load facts, not collections derived from Entries.
     public int Scanned { get; init; }
 
     public int Cached { get; init; }
 
     public int UniqueNameCount => _entries.Select(entry => entry.NameHash).Distinct().Count();
-
-    public void Deconstruct(
-        out IReadOnlyList<SkeletonEntry> Entries,
-        out IReadOnlyList<SkeletonArchive> Archives,
-        out IReadOnlyList<CatalogFailure> Failures,
-        out int Scanned,
-        out int Cached)
-    {
-        Entries = this.Entries;
-        Archives = this.Archives;
-        Failures = this.Failures;
-        Scanned = this.Scanned;
-        Cached = this.Cached;
-    }
 
     internal static SkeletonCatalog FromOwned(
         IReadOnlyList<SkeletonEntry> entries,

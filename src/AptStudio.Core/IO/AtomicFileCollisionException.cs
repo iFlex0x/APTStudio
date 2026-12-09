@@ -3,9 +3,8 @@
 
 namespace AptStudio.Core.IO;
 
-// The no-overwrite move lost a race with another writer that created the
-// target first. Callers can retry with a different name; unrelated IO failures
-// are not this type.
+// The no-overwrite move lost a race with another writer that created the target
+// first; callers can retry with a different name.
 public sealed class AtomicFileCollisionException : IOException
 {
     public AtomicFileCollisionException(string targetPath, IOException innerException)

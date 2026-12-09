@@ -56,7 +56,7 @@ public sealed record MeshHead(
             1 or 3 or 5 or 7 => 0,
             9 => 4,
             11 or 13 or 15 => 8,
-            _ => throw new InvalidDataException($"{source}: mesh version {version} is not measured."),
+            _ => throw new InvalidDataException($"{source}: unsupported mesh version {version}."),
         };
 
         if (bodySize == 0)

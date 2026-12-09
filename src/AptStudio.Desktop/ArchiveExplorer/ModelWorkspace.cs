@@ -15,12 +15,12 @@ internal sealed class ModelWorkspace : UserControl
     private const string PreviewLimitation =
         "inspection render; stored normals where present, slot 0 RGB only; "
         + "alpha, blend and decal layers are not applied";
-    private readonly ResearchAssets _assets;
-    private readonly ResearchTarget _target;
+    private readonly ExplorerAssets _assets;
+    private readonly AssetTarget _target;
     private readonly WorkspaceNavigationState _initialState;
     private readonly CancellationToken _lifetime;
     private readonly Action<string, string> _property;
-    private readonly Action<ResearchTarget> _open;
+    private readonly Action<AssetTarget> _open;
     private readonly PreviewPipeline _pipeline;
     private readonly ListView _links;
     private readonly ListView? _usedBy;
@@ -41,9 +41,9 @@ internal sealed class ModelWorkspace : UserControl
     private Task? _usesTask;
 
     internal ModelWorkspace(
-        ExplorerAppearance appearance, ResearchAssets assets, PreviewPipeline pipeline,
-        ResearchTarget target, WorkspaceNavigationState? state, CancellationToken lifetime,
-        Action<string, string> property, Action<ResearchTarget> open)
+        ExplorerAppearance appearance, ExplorerAssets assets, PreviewPipeline pipeline,
+        AssetTarget target, WorkspaceNavigationState? state, CancellationToken lifetime,
+        Action<string, string> property, Action<AssetTarget> open)
     {
         _assets = assets;
         _target = target;
@@ -53,6 +53,9 @@ internal sealed class ModelWorkspace : UserControl
         _open = open;
         _pipeline = pipeline;
         _isSkin = target.Asset.Type == AssetTypes.Skin;
+        ToolStripButton export = ExplorerAppearance.Command(
+            _isSkin ? "Export whole skin…" : "Export mesh…", () => ExportRequested?.Invoke());
+        export.Enabled = target.Asset.BodyAvailable;
         Dock = DockStyle.Fill;
         if (_isSkin)
         {
@@ -74,7 +77,7 @@ internal sealed class ModelWorkspace : UserControl
                 _links.SelectedIndices.Clear();
                 _skin.Select(-1);
             }), ExplorerAppearance.Command("Frame", _skin.Frame),
-                new ToolStripSeparator(), _pose, _skeleton, new ToolStripSeparator(), _state);
+                new ToolStripSeparator(), export, _pose, _skeleton, new ToolStripSeparator(), _state);
             Controls.AddRange([_message, _skin, bar]);
             Detail = new TabPage("Parts");
         }
@@ -92,7 +95,7 @@ internal sealed class ModelWorkspace : UserControl
             _openSkins = ExplorerAppearance.Command("Used by skins", () => UsesRequested?.Invoke());
             _openSkins.Enabled = false;
             ToolStrip bar = appearance.Bar(ExplorerAppearance.Command("Frame", _mesh.Fit), _wireframe,
-                new ToolStripSeparator(), _openSkins, new ToolStripSeparator(), _state);
+                new ToolStripSeparator(), export, _openSkins, new ToolStripSeparator(), _state);
             Controls.AddRange([_message, _mesh, bar]);
             Detail = new TabPage("Dependencies");
             _usedBy = appearance.List("Skinned by", ("Skin", 155), ("Archive", 135), ("Offset", 96));
@@ -114,6 +117,7 @@ internal sealed class ModelWorkspace : UserControl
     internal event Action<ulong>? PoseRequested;
     internal event Action<ulong>? SkeletonRequested;
     internal event Action? UsesRequested;
+    internal event Action? ExportRequested;
 
     internal async Task LoadAsync()
     {
@@ -137,9 +141,8 @@ internal sealed class ModelWorkspace : UserControl
         }
         catch (OperationCanceledException)
         {
-            // Superseded or externally canceled loads are not presentation failures.
         }
-        catch (Exception error) when (ResearchAssets.ReadFault(error))
+        catch (Exception error) when (ExplorerAssets.ReadFault(error))
         {
             if (Current)
             {
@@ -149,8 +152,6 @@ internal sealed class ModelWorkspace : UserControl
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            // Unexpected failures keep the workspace truthful instead of leaving a
-            // "Loading…/Resolving textures…" label behind after the task ends.
             if (Current)
             {
                 _message.Text = $"Unexpected preview failure: {error.Message}";
@@ -213,16 +214,26 @@ internal sealed class ModelWorkspace : UserControl
 
         ModelSurfaceTextures? result = outcome.Textures?.Surfaces.FirstOrDefault();
         int textures = result?.Textures.Count(texture => texture is not null) ?? 0;
-        if (result is not null && textures > 0)
+        int hidden = result?.HiddenDraws.Count ?? 0;
+        int neutral = result?.NeutralDraws.Count ?? 0;
+        int auxiliary = result?.AuxiliaryDraws.Count ?? 0;
+        int transparent = Math.Max(0, hidden - auxiliary);
+        if (result is not null && (textures > 0 || hidden > 0))
         {
-            _mesh.SetSurface(new SurfaceTextureSource(surface, result.Textures));
+            _mesh.SetSurface(new SurfaceTextureSource(
+                surface, result.Textures, result.HiddenDraws));
         }
 
-        int unresolved = Math.Max(0, surface.Draws.Count - textures);
+        int unresolved = Math.Max(0, surface.Draws.Count - textures - hidden);
         _state.Text = textures > 0
             ? $"{textures:N0}/{surface.Draws.Count:N0} draws textured"
+                + (neutral > 0 ? $" · {neutral:N0} neutral white" : "")
+                + (auxiliary > 0 ? $" · {auxiliary:N0} auxiliary hidden" : "")
+                + (transparent > 0 ? $" · {transparent:N0} transparent" : "")
                 + (unresolved > 0 ? $" · {unresolved:N0} unresolved" : "")
-            : "Shaded · no verified texture";
+            : hidden > 0
+                ? $"{hidden:N0}/{surface.Draws.Count:N0} transparent · shaded"
+                : "Shaded · no resolved texture";
         _property("Shading", _state.Text);
         _property("Preview shading", PreviewLimitation);
         if (result is { Diagnostics.Count: > 0 } diagnosed)
@@ -279,9 +290,8 @@ internal sealed class ModelWorkspace : UserControl
                 || !resolution.AcceptedRows.Any(row => SameOccurrence(row, entry))
                 || !Current)
             {
-                // Keep the surface so the dependency resolver can report the
-                // exact draw/name/packet mismatch instead of hiding it behind
-                // a generic shaded preview.
+                // Keep the surface so the resolver can report the exact
+                // draw/name/packet mismatch instead of a generic shaded preview.
                 return ModelPreviewSources.Direct(entry, surface);
             }
 
@@ -330,7 +340,7 @@ internal sealed class ModelWorkspace : UserControl
                 ? ModelPreviewSources.Direct(entry, surface)
                 : ModelPreviewSources.Owned(entry, surface, chosen);
         }
-        catch (Exception error) when (ResearchAssets.ReadFault(error)
+        catch (Exception error) when (ExplorerAssets.ReadFault(error)
             || error is AmbiguousBodyException)
         {
             return ModelPreviewSources.Direct(entry, surface);
@@ -362,7 +372,7 @@ internal sealed class ModelWorkspace : UserControl
             });
         }
 
-        if (ResearchAssets.CatalogDiagnostic("skin link index", _assets.SkinLinks?.Failures) is { } issue)
+        if (ExplorerAssets.CatalogDiagnostic("skin link index", _assets.SkinLinks?.Failures) is { } issue)
         {
             _usedBy.Items.Add(new ListViewItem(["", issue, "", ""]));
             _property("Skinned by", $"{uses.Count:N0} (partial)");
@@ -382,7 +392,7 @@ internal sealed class ModelWorkspace : UserControl
                 foreach (MaterialEntry candidate in (_assets.Materials?.Entries ?? [])
                     .Where(row => row.NameHash == hash))
                 {
-                    AddLink("Material candidate", new ResearchAsset(null, candidate));
+                    AddLink("Material match", new AssetRow(null, candidate));
                 }
             }
 
@@ -393,33 +403,33 @@ internal sealed class ModelWorkspace : UserControl
         {
             if (draw.Material is { } material)
             {
-                AddLink("Material", new ResearchAsset(null, material));
+                AddLink("Material", new AssetRow(null, material));
             }
             else
             {
                 foreach (MaterialEntry candidate in draw.MaterialCandidates)
                 {
-                    AddLink("Material candidate", new ResearchAsset(null, candidate));
+                    AddLink("Material match", new AssetRow(null, candidate));
                 }
             }
 
             if (draw.Texture.Selected is { } texture)
             {
-                AddLink("Diffuse texture", new ResearchAsset(texture));
+                AddLink("Diffuse texture", new AssetRow(texture));
             }
             else
             {
                 foreach (AssetEntry candidate in draw.Texture.Candidates)
                 {
-                    AddLink("Texture candidate", new ResearchAsset(candidate));
+                    AddLink("Texture match", new AssetRow(candidate));
                 }
             }
         }
     }
 
-    private void AddLink(string role, ResearchAsset asset)
+    private void AddLink(string role, AssetRow asset)
     {
-        ResearchTarget target = new(asset);
+        AssetTarget target = new(asset);
         if (_links.Items.Cast<ListViewItem>().Any(item => Equals(item.Tag, target)))
         {
             return;
@@ -469,7 +479,7 @@ internal sealed class ModelWorkspace : UserControl
                 [$"{part.Row.Index}", $"0x{part.Row.MeshHash:X16}", $"{part.Row.Vertices:N0}",
                     $"0x{part.Row.MaterialHash:X16}", mesh is null ? "Unresolved" : Path.GetFileName(mesh.ArchivePath)])
             {
-                Tag = mesh is null ? null : new ResearchTarget(new ResearchAsset(mesh), skin, i),
+                Tag = mesh is null ? null : new AssetTarget(new AssetRow(mesh), skin, i),
             });
             if (mesh is not null && part.Mesh.Surface is { } surface
                 && ModelPreviewSources.SkinPart(mesh, surface, entry, part.Row.Index, part.Packets) is { } context)
@@ -492,8 +502,6 @@ internal sealed class ModelWorkspace : UserControl
             _links.EnsureVisible(selectedPart);
         }
 
-        // Render once with the final texture set. Showing an untextured
-        // composite first would make the same 74-part body render twice.
         _message.Text = "Resolving textures…";
         _state.Text = $"{parts.Length:N0} parts · resolving textures…";
         PreviewTextureOutcome result = await _pipeline.ResolveSkinTexturesAsync(skin, skin.Key,
@@ -510,6 +518,10 @@ internal sealed class ModelWorkspace : UserControl
 
         SurfaceTextureSource?[] surfaces = new SurfaceTextureSource?[parts.Length];
         int paintedDraws = 0;
+        int hiddenDraws = 0;
+        int neutralDraws = 0;
+        int auxiliaryDraws = 0;
+        int texturedParts = 0;
         int totalDraws = 0;
         int activePart = _links.SelectedIndices.Count > 0 ? _links.SelectedIndices[0] : -1;
         if (result.Textures is { } textures)
@@ -517,12 +529,23 @@ internal sealed class ModelWorkspace : UserControl
             for (int i = 0; i < contexts.Count; i++)
             {
                 ModelSurfaceTextures painted = textures.Surfaces[i];
+                // Hidden-only parts still need a source so the renderer can
+                // suppress their draws, but they do not count as textured.
+                bool paintedPart = painted.Textures.Any(texture => texture is not null);
                 totalDraws += painted.Textures.Count;
                 paintedDraws += painted.Textures.Count(texture => texture is not null);
-                if (painted.Textures.Any(texture => texture is not null))
+                hiddenDraws += painted.HiddenDraws.Count;
+                neutralDraws += painted.NeutralDraws.Count;
+                auxiliaryDraws += painted.AuxiliaryDraws.Count;
+                if (paintedPart)
+                {
+                    texturedParts++;
+                }
+
+                if (paintedPart || painted.HiddenDraws.Count > 0)
                 {
                     surfaces[contexts[i].Index] = new SurfaceTextureSource(
-                        contexts[i].Context.Surface, painted.Textures);
+                        contexts[i].Context.Surface, painted.Textures, painted.HiddenDraws);
                 }
             }
 
@@ -547,8 +570,12 @@ internal sealed class ModelWorkspace : UserControl
         }
         else
         {
-            int untextured = Math.Max(0, totalDraws - paintedDraws);
-            _state.Text = $"{parts.Length:N0} parts · {surfaces.Count(surface => surface is not null):N0} textured"
+            int untextured = Math.Max(0, totalDraws - paintedDraws - hiddenDraws);
+            int transparentDraws = Math.Max(0, hiddenDraws - auxiliaryDraws);
+            _state.Text = $"{parts.Length:N0} parts · {texturedParts:N0} textured"
+                + (neutralDraws > 0 ? $" · {neutralDraws:N0} neutral white" : "")
+                + (auxiliaryDraws > 0 ? $" · {auxiliaryDraws:N0} auxiliary hidden" : "")
+                + (transparentDraws > 0 ? $" · {transparentDraws:N0} transparent" : "")
                 + (untextured > 0 ? $" · {untextured:N0} untextured draw(s)" : "");
         }
 
@@ -558,7 +585,7 @@ internal sealed class ModelWorkspace : UserControl
 
     private void OpenSelected()
     {
-        if (_links.SelectedItems.Count > 0 && _links.SelectedItems[0].Tag is ResearchTarget target)
+        if (_links.SelectedItems.Count > 0 && _links.SelectedItems[0].Tag is AssetTarget target)
         {
             _open(target);
         }
@@ -568,7 +595,7 @@ internal sealed class ModelWorkspace : UserControl
     {
         if (_usedBy is { SelectedItems.Count: > 0 } list && list.SelectedItems[0].Tag is SkinLinkEntry use)
         {
-            _open(new ResearchTarget(new ResearchAsset(use.Row)));
+            _open(new AssetTarget(new AssetRow(use.Row)));
         }
     }
 

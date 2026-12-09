@@ -117,6 +117,46 @@ internal static class CommandLine
                     args[3],
                     Overwrite: args.Length == 5);
                 return true;
+            case "exportmodel" when args.Length >= 6:
+                if (IsKnownFlag(args[5]))
+                {
+                    return false;
+                }
+
+                bool overwrite = false;
+                bool includeAuxiliary = false;
+                bool exportTextures = false;
+                for (int flagIndex = 6; flagIndex < args.Length; flagIndex++)
+                {
+                    if (IsOverwrite(args[flagIndex]))
+                    {
+                        overwrite = true;
+                    }
+                    else if (IsIncludeAuxiliary(args[flagIndex]))
+                    {
+                        includeAuxiliary = true;
+                    }
+                    else if (IsExportTextures(args[flagIndex]))
+                    {
+                        exportTextures = true;
+                    }
+                    else
+                    {
+                        return false;
+                    }
+                }
+
+                invocation = new(
+                    CliCommand.ExportModel,
+                    args[1],
+                    args[2],
+                    args[3],
+                    args[4],
+                    args[5],
+                    Overwrite: overwrite,
+                    IncludeAuxiliary: includeAuxiliary,
+                    ExportTextures: exportTextures);
+                return true;
             default:
                 return false;
         }
@@ -143,6 +183,7 @@ internal static class CommandLine
         error.WriteLine("  aptstudio pose <gameRoot> <skinHash> <boneHash> <degrees> [x|y|z]");
         error.WriteLine("  aptstudio audioconvert <gameRoot> <pack> <mediaId> <output.ogg> [--overwrite]");
         error.WriteLine("  aptstudio export <gameRoot> <nameHash> <outputPath> [--overwrite]");
+        error.WriteLine("  aptstudio exportmodel <gameRoot> <mesh|skin> <nameHash> <geometry|textured|rigged|rigged-textured> <output.glb> [--overwrite] [--include-auxiliary] [--textures]");
     }
 
     private static bool IsRebuild(string argument) =>
@@ -151,6 +192,13 @@ internal static class CommandLine
     private static bool IsOverwrite(string argument) =>
         string.Equals(argument, "--overwrite", StringComparison.OrdinalIgnoreCase);
 
+    private static bool IsIncludeAuxiliary(string argument) =>
+        string.Equals(argument, "--include-auxiliary", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsExportTextures(string argument) =>
+        string.Equals(argument, "--textures", StringComparison.OrdinalIgnoreCase);
+
     private static bool IsKnownFlag(string argument) =>
-        IsRebuild(argument) || IsOverwrite(argument);
+        IsRebuild(argument) || IsOverwrite(argument)
+        || IsIncludeAuxiliary(argument) || IsExportTextures(argument);
 }

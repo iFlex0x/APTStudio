@@ -7,10 +7,6 @@ namespace AptStudio.Desktop.ArchiveExplorer;
 
 internal static class ClipboardText
 {
-    /// <summary>
-    /// Copies text without letting a clipboard held by another process tear down the caller.
-    /// The optional setter keeps the failure path testable without taking the shared clipboard.
-    /// </summary>
     internal static bool TrySet(string text, Action<string>? set = null)
     {
         try

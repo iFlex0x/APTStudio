@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Drawing;
-using System.Globalization;
 using AptStudio.Core.Animations;
 using AptStudio.Core.Assets;
 using AptStudio.Core.Games;
@@ -11,8 +10,6 @@ namespace AptStudio.Desktop.Browser;
 
 internal sealed class AnimationInspector : Panel
 {
-    private const string ClosedSessionMessage = "The game session is closed.";
-
     private readonly Label _type = new();
     private readonly Label _hash = new();
     private readonly Label _subtitle = new();
@@ -81,7 +78,7 @@ internal sealed class AnimationInspector : Panel
         Padding = new Padding(14, 13, 14, 10);
 
         _type.Text = "ANIMATION_Z · CLIP";
-        _type.ForeColor = BrowserVisual.Faint;
+        _type.ForeColor = Theme.Muted;
         _type.Font = BrowserVisual.Section;
         _type.Dock = DockStyle.Top;
         _type.Height = 15;
@@ -115,7 +112,7 @@ internal sealed class AnimationInspector : Panel
         _summary.Dock = DockStyle.Top;
         _summary.Height = 22;
         _hint.Font = BrowserVisual.RowSmall;
-        _hint.ForeColor = BrowserVisual.Faint;
+        _hint.ForeColor = Theme.Muted;
 
         _preview.Dock = DockStyle.Fill;
         BrowserVisual.Frame(_preview);
@@ -335,13 +332,6 @@ internal sealed class AnimationInspector : Panel
         _preview.ShowMessage("Select an animation clip.", false);
     }
 
-    public void ResetForGame()
-    {
-        _assets = Array.Empty<AssetEntry>();
-        _profile = null;
-        ShowEmpty();
-    }
-
     public void Pause()
     {
         if (_playback.Pause())
@@ -501,7 +491,7 @@ internal sealed class AnimationInspector : Panel
         _subtitle.Text = animation is null
             ? "Session closed."
             : $"{AnimationText.SourceLabel(animation)} · session closed.";
-        _summary.Text = ClosedSessionMessage;
+        _summary.Text = BrowserMessages.SessionClosed;
         _candidate.Text = "";
         _frame.Text = "frame -";
         _suppressScrub = true;
@@ -516,7 +506,7 @@ internal sealed class AnimationInspector : Panel
         }
 
         _preview.Clear();
-        _preview.ShowMessage(ClosedSessionMessage, true);
+        _preview.ShowMessage(BrowserMessages.SessionClosed, true);
     }
 
     private async Task LoadAsync(CancellationTokenSource cancel, GameSessionLease? lease)
@@ -623,6 +613,10 @@ internal sealed class AnimationInspector : Panel
             if (CanPublish(token, cancellationToken))
             {
                 _clip = null;
+                _subtitle.Text = _animation is { } animation
+                    ? $"{AnimationText.SourceLabel(animation)} · clip unavailable"
+                    : "Clip unavailable.";
+                _summary.Text = ex.Message;
                 _candidate.Text = ex.Message;
                 _preview.ShowMessage(ex.Message, true);
             }
@@ -653,8 +647,8 @@ internal sealed class AnimationInspector : Panel
             return;
         }
 
-        // A new selection supersedes the previous preview even when session
-        // acquisition below refuses the request.
+        // A new selection supersedes the previous preview even if session acquisition below
+        // refuses the request.
         int token = _generation.Begin();
         CancelLoad();
         GameSessionLease? lease = null;
@@ -741,8 +735,7 @@ internal sealed class AnimationInspector : Panel
             if (!loaded)
             {
                 // Keep the decoded clip for skin switching, but allow the same clip to be
-                // selected again after a failed skin preview. Without this flag the early
-                // identity reuse in SetClip made the failure permanent for that clip.
+                // selected again after a failed skin preview.
                 _previewFailed = true;
                 UpdateFrameLabel();
                 return;
@@ -752,10 +745,8 @@ internal sealed class AnimationInspector : Panel
             _hint.Text = AnimationText.WithPackedWarning(_hint.Text, clip);
             _hint.Text = AnimationText.WithDiagnostics(
                 _hint.Text, _preview.Diagnostics);
-            // Ordinary UI is metadata and bind-pose inspection only. Pose application is
-            // unverified and still produces distorted skinned geometry, so playback and
-            // frame deformation stay disabled here; the diagnostic CLI retains its
-            // explicit evidence path.
+            // Ordinary UI is metadata and bind-pose inspection only. Animated deformation and
+            // playback are not supported, so they stay disabled here.
             _hint.Text = AnimationText.WithDiagnostics(
                 _hint.Text, [AnimationText.AnimatedDeformationDisabled]);
             _hint.AccessibleDescription = _hint.Text;
@@ -858,7 +849,7 @@ internal sealed class AnimationInspector : Panel
         _candidate.Text = CandidateLabel(candidateResult);
         _hint.Text = AnimationText.WithDiagnostics("", candidateResult.Diagnostics);
         string message = candidateResult.IsAmbiguous
-            ? "No skin can be selected while same-hash skeleton occurrences are ambiguous."
+            ? "No skin can be selected while same-hash skeleton bodies are ambiguous."
             : !candidateResult.IsComplete
                 ? "No matching skin was found in a partial scan."
                 : "No skin shares this clip's bone names.";
@@ -872,7 +863,7 @@ internal sealed class AnimationInspector : Panel
         if (candidateResult.Candidates.Count == 0)
         {
             return candidateResult.IsAmbiguous
-                ? "No unique skin match: skeleton occurrences are ambiguous."
+                ? "No unique skin match: skeleton bodies are ambiguous."
                 : !candidateResult.IsComplete
                     ? "No matching skin found in a partial scan."
                     : "No skin shares these bone names.";
@@ -892,7 +883,7 @@ internal sealed class AnimationInspector : Panel
 
         if (candidateResult.IsAmbiguous)
         {
-            label += " · occurrence ambiguous";
+            label += " · body ambiguous";
         }
 
         return label;
@@ -984,7 +975,7 @@ internal sealed class AnimationInspector : Panel
 
         if (_candidateResult.IsAmbiguous)
         {
-            label += " · occurrence ambiguous";
+            label += " · body ambiguous";
         }
 
         _candidate.Text = label;
@@ -992,7 +983,7 @@ internal sealed class AnimationInspector : Panel
             ? $"{Path.GetFileName(occurrence.ArchivePath)}@{occurrence.Offset:X}"
             : $"0x{candidate.SkeletonRoot:X16}";
         _hint.Text =
-            $"Rig fit not verified · skeleton {skeleton} · " +
+            $"Skeleton match is heuristic · skeleton {skeleton} · " +
             $"{candidate.SkeletonBones} bones";
         _hint.Text = AnimationText.WithDiagnostics(
             _hint.Text, _candidateResult.Diagnostics);

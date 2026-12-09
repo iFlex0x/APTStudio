@@ -44,12 +44,6 @@ public sealed record TextureFormat(byte Key, TextureFamily Family, TextureCodec 
 
 public static class TextureFormats
 {
-    // Families come from stored size versus dimensions. BC1, BC3, BC4, BC5,
-    // BC6H and BC7 have committed synthetic decode fixtures; retained research
-    // outside this checkout records BC7 renders, a 0x1E BC4 control and a 0x20
-    // BC5 control. The 0x21 BC6H identification is checked against an
-    // independent texture2ddecoder decode of the same corpus body. Keys without
-    // established color use stay Unknown rather than guessed.
     public static TextureFormat FromKey(ushort rawKey)
     {
         byte key = (byte)(rawKey & 0xFF);

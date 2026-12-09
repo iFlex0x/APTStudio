@@ -5,12 +5,6 @@ using AptStudio.Core.Assets;
 
 namespace AptStudio.Core.Skins;
 
-/// <summary>
-/// Resolves one skin name hash to a physical body. Raw-identical copies are
-/// equivalent without decoding; differing copies are equivalent when the
-/// decoded skin body and link block match. A single decodable candidate is a
-/// diagnosed fallback; multiple decodable differing bodies are ambiguous.
-/// </summary>
 public sealed class SkinBodyResolver
 {
     private readonly BodyOccurrenceIndex _index;
@@ -22,10 +16,6 @@ public sealed class SkinBodyResolver
         _index = BodyOccurrenceIndex.Create(
             entries.Where(entry => entry.ClassHash == AssetClass.Skin));
     }
-
-    public static SkinBodyResolver Empty { get; } = new(Array.Empty<AssetEntry>());
-
-    public int Count => _index.Count;
 
     public IReadOnlyList<BodyOccurrence> Find(ulong nameHash) =>
         _index.Find(AssetClass.Skin, nameHash);

@@ -3,12 +3,7 @@
 
 namespace AptStudio.Desktop.Browser;
 
-/// <summary>
-/// Reference-counted owner for one cancellation source. The creator starts with one reference;
-/// every additional consumer retains the scope and releases it when its work finishes. The source
-/// is disposed after the last release, never while a cancel is in flight. The token is captured
-/// once so no caller reads it from a disposed source.
-/// </summary>
+// Reference-counted cancellation source; disposed only after the last release.
 internal sealed class CancellationScope
 {
     private readonly object _gate = new();

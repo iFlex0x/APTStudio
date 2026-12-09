@@ -47,14 +47,14 @@ public sealed record AnimationHead(
         if (extraSize > 15)
         {
             throw new InvalidDataException(
-                $"{source}: animation extra size {extraSize} is not measured.");
+                $"{source}: animation extra size {extraSize} is unsupported.");
         }
 
         AnimationStorage storage = (AnimationStorage)header[0x32];
         if (storage is not (AnimationStorage.Raw or AnimationStorage.Lz4))
         {
             throw new InvalidDataException(
-                $"{source}: animation storage {storage} is not measured.");
+                $"{source}: animation storage {storage} is unsupported.");
         }
 
         uint bodySize = BinaryPrimitives.ReadUInt32LittleEndian(header[0x28..]);

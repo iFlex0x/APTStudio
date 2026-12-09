@@ -10,11 +10,7 @@ namespace AptStudio.Core.Materials;
 
 public sealed record MaterialEntry(string ArchivePath, MaterialHit Hit)
 {
-    /// <summary>
-    /// Weak revision captured around the same archive cache/scan observation
-    /// that produced <see cref="Hit"/>. A null or unusable revision is
-    /// unverified, not unchanged.
-    /// </summary>
+    // Null means no revision was captured, not that the archive is unchanged.
     public SourceRevision? Revision { get; init; }
 
     public ulong NameHash => Hit.NameHash;
@@ -85,24 +81,9 @@ public sealed record MaterialCatalog
         init => _failures = PublishedList<CatalogFailure>.Copy(value);
     }
 
-    // Load facts, not collections derived from Entries.
     public int Scanned { get; init; }
 
     public int Cached { get; init; }
-
-    public void Deconstruct(
-        out IReadOnlyList<MaterialEntry> Entries,
-        out IReadOnlyList<MaterialArchive> Archives,
-        out IReadOnlyList<CatalogFailure> Failures,
-        out int Scanned,
-        out int Cached)
-    {
-        Entries = this.Entries;
-        Archives = this.Archives;
-        Failures = this.Failures;
-        Scanned = this.Scanned;
-        Cached = this.Cached;
-    }
 
     internal static MaterialCatalog FromOwned(
         IReadOnlyList<MaterialEntry> entries,
@@ -133,10 +114,6 @@ public sealed record MaterialCatalog
         Action<string>? directoryEntered,
         Action<string>? afterArchiveScan = null)
     {
-        // Each loader call brackets one archive's cache/scan observation with
-        // the weak source revision. Rows are attached only to a stable
-        // revision; a change around the observation leaves the revision null,
-        // so ModelDependencyResolver.IsCurrent fails closed.
         Dictionary<string, SourceRevision?> revisions =
             new(StringComparer.Ordinal);
 

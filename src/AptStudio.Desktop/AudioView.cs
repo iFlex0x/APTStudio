@@ -214,8 +214,8 @@ internal sealed class AudioView : Panel
 
         if (_cleanupPending)
         {
-            // CleanupPending stopped the normal playback timer. Keep observing
-            // until the worker either clears the session or latches a fault.
+            // CleanupPending stopped the normal playback timer; keep observing
+            // until the worker clears the session or latches a fault.
             if (_player.IsFaulted)
             {
                 _cleanupPending = false;
@@ -258,9 +258,8 @@ internal sealed class AudioView : Panel
 
         if (_player.TrackedSessionCount > 0)
         {
-            // The worker still owns native cleanup. Keep polling so a late
-            // release fault is presented instead of a premature "Finished",
-            // and do not leave the button presenting a stale playing state.
+            // The worker still owns native cleanup. Keep polling so a late release
+            // fault is presented instead of a premature "Finished".
             _play.Text = "Play";
             UpdateButtons();
             return;
@@ -298,8 +297,6 @@ internal sealed class AudioView : Panel
     public AudioEntry? Entry => _entry;
 
     public bool IsPlaying => _player.IsPlaying;
-
-    public TimeSpan Position => _player.Position;
 
     private double Duration => _entry?.DurationSeconds ?? 0;
 
@@ -475,9 +472,6 @@ internal sealed class AudioView : Panel
 
         if (outcome is AudioPlayer.StopOutcome.Starting)
         {
-            // Startup is synchronous on the owner thread today, so the product
-            // cannot reach this branch; keep the busy presentation for a future
-            // asynchronous startup instead of reporting Ready.
             _status.ForeColor = Theme.Muted;
             _status.Text = "Audio playback is starting.";
             return false;
@@ -548,8 +542,8 @@ internal sealed class AudioView : Panel
         ReplaceControlFont(_export, ref _ownedExportFont, new Font("Segoe UI", 9f * scale));
     }
 
-    // Control.Font ignores an equal-value assignment, so a same-scale call must keep the installed
-    // font live. Only a reference-installed replacement transfers ownership.
+    // Control.Font ignores an equal-value assignment; only a reference-installed replacement
+    // takes ownership.
     private static void ReplaceControlFont(Control control, ref Font? owned, Font candidate)
     {
         Font? installed = control.Font;
@@ -610,9 +604,8 @@ internal sealed class AudioView : Panel
         bool faulted = !_permanentFault && _player.IsFaulted;
         _permanentFault |= faulted;
 
-        // A permanent device fault leaves the audio panel unavailable until the
-        // player is recreated; export shares that gate. Transient cleanup only
-        // blocks playback, because exporting does not use the audio device.
+        // A permanent device fault leaves the audio panel unavailable until the player
+        // is recreated; export shares that gate. Transient cleanup only blocks playback.
         bool ready = _entry is not null && !_busy && !_permanentFault;
         bool active = _player.IsPlaying || _player.IsPaused;
         bool clean = !_cleanupPending && (_player.TrackedSessionCount == 0 || active);
@@ -640,9 +633,8 @@ internal sealed class AudioView : Panel
         UpdateButtons();
         if (!wasPermanent && _permanentFault)
         {
-            // A worker fault landed during the presentation update. UpdateButtons
-            // already selected the unavailable message; do not replace it with a
-            // stale cleanup or read diagnostic.
+            // A worker fault landed during the presentation update and already
+            // selected the unavailable message; keep it.
             return;
         }
 
@@ -671,7 +663,7 @@ internal sealed class AudioView : Panel
     private static string FormatDiagnostic(AudioPlayer.AudioDiagnostic diagnostic, long currentGeneration)
     {
         // Generation 0 is player-level and belongs to no session; only a retired
-        // session's message needs the extra identity prefix.
+        // session's message needs the identity prefix.
         return diagnostic.Generation == 0 || diagnostic.Generation == currentGeneration
             ? diagnostic.Message
             : $"Audio session {diagnostic.Generation}: {diagnostic.Message}";

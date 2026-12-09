@@ -9,14 +9,14 @@ namespace AptStudio.Desktop.ArchiveExplorer;
 internal sealed class AnimationWorkspace : UserControl
 {
     private readonly ExplorerAppearance _appearance;
-    private readonly ResearchAssets _assets;
+    private readonly ExplorerAssets _assets;
     private readonly AssetEntry _clip;
     private readonly AnimationInspector _inspector;
     private bool _largeOpen;
 
     internal AnimationWorkspace(
         ExplorerAppearance appearance,
-        ResearchAssets assets,
+        ExplorerAssets assets,
         AssetEntry clip)
     {
         _appearance = appearance;

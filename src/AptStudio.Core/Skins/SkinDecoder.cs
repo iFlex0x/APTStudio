@@ -10,11 +10,6 @@ namespace AptStudio.Core.Skins;
 
 public sealed record SkinBody(SkinData Skin, SkinBinding Binding);
 
-/// <summary>
-/// One skin body read for preview: the body is parsed even when the link block
-/// is not a valid binding, because the preview reports that binding error next
-/// to the decoded parts instead of discarding the skin.
-/// </summary>
 public sealed record SkinPreviewBody(
     SkinData Skin,
     SkinBinding? Binding,
@@ -58,11 +53,6 @@ public static class SkinDecoder
         return SkinData.ParseOwned(head, body, source, vertexCount, cancellationToken, meshShape);
     }
 
-    /// <summary>
-    /// Reads the link block and body once for preview. A rejected link block is
-    /// returned as <see cref="SkinPreviewBody.BindingError"/>; the skin body is
-    /// still parsed because preview presentation does not require a skeleton.
-    /// </summary>
     public static SkinPreviewBody ReadPreview(
         Stream stream,
         string bodyArchivePath,
@@ -116,9 +106,6 @@ public static class SkinDecoder
             bindingError);
     }
 
-    /// <summary>
-    /// Reads a skin and its required binding using one opened body and one header.
-    /// </summary>
     public static SkinBody ReadWithBinding(
         Stream stream,
         string bodyArchivePath,
@@ -216,8 +203,8 @@ public static class SkinDecoder
         if (head.BodySize > ResourceLimits.SkinBodyBytes)
         {
             throw new InvalidDataException(
-                $"{source}: skin body {head.BodySize} exceeds the measured "
-                + $"{ResourceLimits.SkinBodyBytes}-byte cap.");
+                $"{source}: skin body {head.BodySize} exceeds the "
+                + $"{ResourceLimits.SkinBodyBytes}-byte limit.");
         }
 
         RowExtent.Check(stream, source, row, head.TotalSize);

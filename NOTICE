@@ -14,8 +14,8 @@ You should have received a copy of the GNU General Public License along with
 APTStudio. If not, see <https://www.gnu.org/licenses/>. The full license text
 is in LICENSE.
 
-When distributing binaries, provide the corresponding source for that build
-under the applicable terms of the GPL, including the files used to control
-compilation and installation.
+Corresponding source for each distributed binary build must be provided under
+the applicable terms of the GPL, including the files used to control compilation
+and installation.
 
 Third-party components and licenses are listed in THIRD-PARTY-NOTICES.md.

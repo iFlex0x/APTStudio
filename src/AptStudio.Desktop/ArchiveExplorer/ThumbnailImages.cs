@@ -7,10 +7,7 @@ namespace AptStudio.Desktop.ArchiveExplorer;
 
 internal static class ThumbnailImages
 {
-    /// <summary>
-    /// Adds the first ready thumbnail for a key. The cache placeholder means the image is not
-    /// ready; the caller keeps the row unassigned so a later publication can fill it.
-    /// </summary>
+    // A cached placeholder means the thumbnail is not ready; the row stays unassigned.
     public static bool TryAdd<TKey>(
         ImageList images,
         IDictionary<TKey, int> indexes,

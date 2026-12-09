@@ -3,12 +3,6 @@
 
 namespace AptStudio.Desktop.ArchiveExplorer;
 
-/// <summary>
-/// One cached lazy load for a derived workspace index. A value means the index
-/// loaded successfully, including an empty index; <see cref="Error"/> means the
-/// read failed and the index is unavailable. Repeated requests reuse the first
-/// attempt, successful or failed.
-/// </summary>
 internal sealed class LazyIndex<T>
     where T : class
 {
@@ -42,7 +36,7 @@ internal sealed class LazyIndex<T>
         {
             return null;
         }
-        catch (Exception error) when (ResearchAssets.ReadFault(error))
+        catch (Exception error) when (ExplorerAssets.ReadFault(error))
         {
             Error = error.Message;
             return null;

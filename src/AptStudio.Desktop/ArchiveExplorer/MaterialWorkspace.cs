@@ -9,11 +9,11 @@ namespace AptStudio.Desktop.ArchiveExplorer;
 
 internal sealed class MaterialWorkspace : UserControl
 {
-    private readonly ResearchAssets _assets;
+    private readonly ExplorerAssets _assets;
     private readonly MaterialEntry _entry;
     private readonly CancellationToken _lifetime;
     private readonly Action<string, string> _property;
-    private readonly Action<ResearchTarget> _open;
+    private readonly Action<AssetTarget> _open;
     private readonly Func<MaterialSlot, TextureOccurrence?, CancellationToken,
         Task<MaterialSlotResolution>> _resolveSlot;
     private readonly TextureCanvas _texture;
@@ -21,8 +21,6 @@ internal sealed class MaterialWorkspace : UserControl
     private readonly ToolStripComboBox _occurrences = new()
     {
         AutoSize = false,
-        // Keep the occurrence selector visible beside the slot label and the
-        // open-texture command in the narrow inspector pane.
         Width = 190,
         DropDownStyle = ComboBoxStyle.DropDownList,
         AccessibleName = "Texture occurrence",
@@ -47,9 +45,9 @@ internal sealed class MaterialWorkspace : UserControl
     private bool _suppressOccurrence;
 
     internal MaterialWorkspace(
-        ExplorerAppearance appearance, ResearchAssets assets, MaterialEntry entry,
+        ExplorerAppearance appearance, ExplorerAssets assets, MaterialEntry entry,
         WorkspaceNavigationState? state, CancellationToken lifetime,
-        Action<string, string> property, Action<ResearchTarget> open,
+        Action<string, string> property, Action<AssetTarget> open,
         Func<MaterialSlot, TextureOccurrence?, CancellationToken, Task<MaterialSlotResolution>>?
             resolveSlot = null)
     {
@@ -92,7 +90,7 @@ internal sealed class MaterialWorkspace : UserControl
         _openTexture = ExplorerAppearance.Command("Open texture", OpenTexture);
         ToolStrip bar = appearance.Bar(_slotName, new ToolStripSeparator(), _occurrences, _openTexture);
         Controls.AddRange([_texture, _evidence, bar]);
-        _slots = appearance.List("Material slots", ("Slot", 46), ("Role", 167), ("Texture hash", 151), ("Candidates", 74));
+        _slots = appearance.List("Material slots", ("Slot", 46), ("Role", 167), ("Texture hash", 151), ("Copies", 74));
         _slots.SelectedIndexChanged += (_, _) =>
         {
             if (_suppress || _slots.SelectedItems.Count == 0
@@ -114,10 +112,8 @@ internal sealed class MaterialWorkspace : UserControl
 
     internal TabPage Slots { get; }
 
-    /// <summary>
-    /// Raised when the previewed texture is authorized for export. The
-    /// receiving pane supplies the session, destination and freshness checks.
-    /// </summary>
+    // Raised when the previewed texture is ready to export; the receiving pane
+    // supplies the session, destination and freshness checks.
     internal event Action<AssetEntry>? ExportRequested;
 
     internal async Task LoadAsync()
@@ -181,7 +177,7 @@ internal sealed class MaterialWorkspace : UserControl
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
         {
         }
-        catch (Exception error) when (ResearchAssets.ReadFault(error))
+        catch (Exception error) when (ExplorerAssets.ReadFault(error))
         {
             if (!_lifetime.IsCancellationRequested && !IsDisposed)
             {
@@ -269,7 +265,7 @@ internal sealed class MaterialWorkspace : UserControl
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
         }
-        catch (Exception error) when (ResearchAssets.ReadFault(error))
+        catch (Exception error) when (ExplorerAssets.ReadFault(error))
         {
             if (version == _slotVersion && !IsDisposed && !_lifetime.IsCancellationRequested)
             {
@@ -295,12 +291,8 @@ internal sealed class MaterialWorkspace : UserControl
 
     internal string EvidenceTextForTest => _evidence.Text;
 
-    /// <summary>
-    /// True only while this workspace still previews the exact occurrence it is
-    /// exporting. Slot and occurrence changes clear the selection before their
-    /// asynchronous resolution starts, so a destination chosen after that
-    /// point cannot revive the old texture.
-    /// </summary>
+    // True only while this workspace still previews the exact occurrence it exports.
+    // Slot and occurrence changes clear the selection before async resolution starts.
     internal bool IsExportCurrent(AssetEntry texture) =>
         !IsDisposed
         && !_lifetime.IsCancellationRequested
@@ -329,7 +321,7 @@ internal sealed class MaterialWorkspace : UserControl
     {
         if (_selectedTexture is { } texture)
         {
-            _open(new ResearchTarget(new ResearchAsset(texture)));
+            _open(new AssetTarget(new AssetRow(texture)));
         }
     }
 
@@ -349,5 +341,3 @@ internal sealed class MaterialWorkspace : UserControl
         MaterialSlot: _slotIndex,
         MaterialCopy: _userCopy);
 }
-
-

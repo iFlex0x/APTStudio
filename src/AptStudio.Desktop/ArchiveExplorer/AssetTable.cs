@@ -35,8 +35,8 @@ internal sealed class AssetTable : UserControl
     private sealed record Column(
         string Header,
         int Width,
-        Func<ResearchAsset, string> Text,
-        Func<ResearchAsset, IComparable> Key,
+        Func<AssetRow, string> Text,
+        Func<AssetRow, IComparable> Key,
         HorizontalAlignment Align = HorizontalAlignment.Left);
 
     private readonly ExplorerAppearance _appearance;
@@ -55,7 +55,7 @@ internal sealed class AssetTable : UserControl
     private readonly ContextMenuStrip _actions;
     private readonly ToolStripMenuItem _exportSelected;
     private AssetTypes _filter = AssetTypes.Texture;
-    private ResearchAsset[] _rows = [];
+    private AssetRow[] _rows = [];
     private Column[] _columns = [];
     private ThumbnailCache? _cache;
     private ModelThumbnailCache? _models;
@@ -109,7 +109,7 @@ internal sealed class AssetTable : UserControl
                 return;
             }
 
-            ResearchAsset row = _rows[e.ItemIndex];
+            AssetRow row = _rows[e.ItemIndex];
             e.Item = new ListViewItem(
                 _columns.Select(column => column.Text(row)).ToArray(),
                 ImageIndex(row))
@@ -179,22 +179,22 @@ internal sealed class AssetTable : UserControl
         SetRows([], null, "Open a game to browse its archive catalog.", AssetTypes.All);
     }
 
-    internal ResearchAsset? Selected { get; private set; }
+    internal AssetRow? Selected { get; private set; }
 
     internal int RowCount => _rows.Length;
 
     internal AssetDisplay Display => _display;
     internal event Action? ViewChanged;
-    internal event Action<ResearchAsset?>? SelectionChanged;
+    internal event Action<AssetRow?>? SelectionChanged;
     internal event Action? SelectionSetChanged;
     internal event Action? ActivateRequested;
     internal event Action? DetachRequested;
     internal event Action<string>? ArchiveRequested;
-    internal event Action<ResearchAsset>? CopyRequested;
-    internal event Action<IReadOnlyList<ResearchAsset>>? ExportRequested;
+    internal event Action<AssetRow>? CopyRequested;
+    internal event Action<IReadOnlyList<AssetRow>>? ExportRequested;
     internal event Action<string>? Status;
 
-    internal ResearchAsset[] SelectedRows =>
+    internal AssetRow[] SelectedRows =>
         _display == AssetDisplay.Gallery
             ? _gallery.SelectedRows
             : _table.SelectedIndices.Cast<int>()
@@ -231,11 +231,11 @@ internal sealed class AssetTable : UserControl
         _materialThumbnails?.VisibleCountForTest ?? 0;
 
     internal void SetRows(
-        ResearchAsset[] rows,
-        ResearchAsset? preferred,
+        AssetRow[] rows,
+        AssetRow? preferred,
         string empty,
         AssetTypes filter,
-        IReadOnlySet<ResearchAsset>? selection = null,
+        IReadOnlySet<AssetRow>? selection = null,
         bool requirePreferred = false)
     {
         bool changed = filter != _filter || !ReferenceEquals(rows, _rows);
@@ -252,12 +252,13 @@ internal sealed class AssetTable : UserControl
         }
 
         _table.MultiSelect = _display != AssetDisplay.Gallery
-            && filter is AssetTypes.Texture or AssetTypes.Audio;
+            && (filter is AssetTypes.Texture or AssetTypes.Audio
+                || (filter & (AssetTypes.Mesh | AssetTypes.Skin)) != 0);
 
         _binding = true;
         _rows = rows;
         ApplySortCore();
-        ResearchAsset? target = preferred is { } value && Array.IndexOf(_rows, value) >= 0
+        AssetRow? target = preferred is { } value && Array.IndexOf(_rows, value) >= 0
             ? value
             : !requirePreferred && _rows.Length > 0 ? _rows[0] : null;
         _empty.Text = empty;
@@ -316,8 +317,8 @@ internal sealed class AssetTable : UserControl
             display = AssetDisplay.Details;
         }
 
-        ResearchAsset? selected = Selected;
-        HashSet<ResearchAsset> selection = SelectedRows.ToHashSet();
+        AssetRow? selected = Selected;
+        HashSet<AssetRow> selection = SelectedRows.ToHashSet();
         int? scroll = _display != AssetDisplay.Gallery && display != AssetDisplay.Gallery
             ? ScrollPosition : null;
         bool clearInline = _display == AssetDisplay.InlineThumbnails;
@@ -328,8 +329,6 @@ internal sealed class AssetTable : UserControl
         }
 
         _appearance.Apply(this);
-        _table.MultiSelect = display != AssetDisplay.Gallery
-            && _filter is AssetTypes.Texture or AssetTypes.Audio;
         _binding = true;
         ResetImages();
         if (clearInline && _table.IsHandleCreated)
@@ -368,18 +367,6 @@ internal sealed class AssetTable : UserControl
         _top = _end = -1;
         ResetImages();
         ScheduleInline();
-    }
-
-    internal void FocusRows()
-    {
-        if (_display == AssetDisplay.Gallery)
-        {
-            _gallery.Focus();
-        }
-        else
-        {
-            _table.Focus();
-        }
     }
 
     private void ConfigureColumns()
@@ -460,26 +447,23 @@ internal sealed class AssetTable : UserControl
         }
     }
 
-    private void ApplySort()
-    {
-        _rows = SortRows(_rows);
+    private void ApplySort() =>
         SetRows(_rows, Selected, _empty.Text, _filter);
-    }
 
     private void ApplySortCore() => _rows = SortRows(_rows);
 
-    private ResearchAsset[] SortRows(ResearchAsset[] rows)
+    private AssetRow[] SortRows(AssetRow[] rows)
     {
         if (_sort < 0 || _sort >= _columns.Length)
         {
             return rows;
         }
 
-        Func<ResearchAsset, IComparable> key = _columns[_sort].Key;
+        Func<AssetRow, IComparable> key = _columns[_sort].Key;
         return (_descending ? rows.OrderByDescending(key) : rows.OrderBy(key)).ToArray();
     }
 
-    private void Select(ResearchAsset? row)
+    private void Select(AssetRow? row)
     {
         if (Selected != row)
         {
@@ -495,6 +479,7 @@ internal sealed class AssetTable : UserControl
             return;
         }
 
+        SelectionSetChanged?.Invoke();
         if (_table.SelectedIndices.Count == 0)
         {
             Select(null);
@@ -509,8 +494,6 @@ internal sealed class AssetTable : UserControl
                 Select(_rows[index]);
             }
         }
-
-        SelectionSetChanged?.Invoke();
     }
 
     private void ScheduleInline()
@@ -567,7 +550,7 @@ internal sealed class AssetTable : UserControl
         _table.SmallImageList = _images;
     }
 
-    private int ImageIndex(ResearchAsset row)
+    private int ImageIndex(AssetRow row)
     {
         if (_display != AssetDisplay.InlineThumbnails)
         {
@@ -598,12 +581,12 @@ internal sealed class AssetTable : UserControl
 
         if (_textureFault is not null && TryAutomaticRecovery(ThumbnailFamily.Texture))
         {
-            // The Recovered event owns the user-visible status; this path only makes
-            // sure a worker that exited between visible passes is retried within budget.
+            // The Recovered event owns the user-visible status; retry a worker that
+            // exited between visible passes.
             _textureFault = null;
         }
 
-        ResearchAsset[] visibleRows = _rows[_top.._end];
+        AssetRow[] visibleRows = _rows[_top.._end];
         _cache ??= CreateCache();
         _cache.SetVisible(
             visibleRows.Select(row => row.Texture).OfType<TextureEntry>().ToArray());
@@ -869,10 +852,8 @@ internal sealed class AssetTable : UserControl
     private bool IsCurrentMaterialCache(MaterialThumbnailCache cache) =>
         !IsDisposed && ReferenceEquals(_materialThumbnails, cache);
 
-    // One recovery attempt when the faulted worker exits. Waiting on the completion does
-    // not block the UI thread and does not join a worker blocked in a non-cooperative
-    // decode; a later visible pass also calls TryRecover, which is cheap and owner-thread
-    // affine.
+    // One recovery attempt when the faulted worker exits, without joining a blocked
+    // decode; a later visible pass also calls TryRecover.
     private async Task RecoverThumbnailsAsync(
         Task workerCompletion,
         ThumbnailFamily family,
@@ -893,9 +874,8 @@ internal sealed class AssetTable : UserControl
         {
             BeginInvoke(() =>
             {
-                // Pending state and fault ownership are owner-thread affine. A
-                // continuation for an older fault must not recover or clear a
-                // newer fault that replaced it while the worker was exiting.
+                // Pending state and fault ownership are owner-thread affine; a
+                // continuation for an older fault must not clear a newer one.
                 if (!ReferenceEquals(PendingFault(family), fault))
                 {
                     return;
@@ -987,7 +967,7 @@ internal sealed class AssetTable : UserControl
         });
     }
 
-    private string ThumbnailHint(ResearchAsset row)
+    private string ThumbnailHint(AssetRow row)
     {
         if (_display != AssetDisplay.InlineThumbnails)
         {
@@ -1010,11 +990,7 @@ internal sealed class AssetTable : UserControl
             ? string.Empty
             : "Thumbnail: " + string.Join(" ", diagnostics.Take(4));
 
-    /// <summary>
-    /// Export is defined for one kind of occurrence at a time. Unsupported, mixed and
-    /// empty selections stay disabled instead of invoking a silent no-op command.
-    /// </summary>
-    internal static bool CanExport(IReadOnlyList<ResearchAsset> rows)
+    internal static bool CanExport(IReadOnlyList<AssetRow> rows)
     {
         if (rows.Count == 0)
         {
@@ -1022,6 +998,11 @@ internal sealed class AssetTable : UserControl
         }
 
         AssetTypes type = rows[0].Type;
+        if (type is AssetTypes.Mesh or AssetTypes.Skin)
+        {
+            return rows.All(row => row.Type is AssetTypes.Mesh or AssetTypes.Skin);
+        }
+
         if (type is not (AssetTypes.Texture or AssetTypes.Audio)
             || rows.Any(row => row.Type != type))
         {
@@ -1040,9 +1021,7 @@ internal sealed class AssetTable : UserControl
             return;
         }
 
-        // Presentation copies are bounded to a multiple of the visible window. The
-        // thumbnail producer has its own cache bound; without this trim the list's
-        // ImageList retained every tile a long scroll had ever shown.
+        // ImageList owns presentation copies outside the producer's cache budget.
         int visible = Math.Max(1, _end - _top);
         int limit = Math.Max(96, visible * 4);
         if (RetainedThumbnailCount > limit)
@@ -1058,7 +1037,7 @@ internal sealed class AssetTable : UserControl
 
         for (int index = _top; index < _end; index++)
         {
-            ResearchAsset row = _rows[index];
+            AssetRow row = _rows[index];
             if (row.Texture is { } texture)
             {
                 ThumbnailImages.TryAdd(
@@ -1111,4 +1090,3 @@ internal sealed class AssetTable : UserControl
         base.Dispose(disposing);
     }
 }
-

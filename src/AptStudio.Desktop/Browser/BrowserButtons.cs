@@ -41,22 +41,22 @@ internal static class BrowserButtons
                 : background;
             button.ForeColor = enabled
                 ? role == BrowserButtonRole.Primary
-                    ? BrowserVisual.PrimaryText
+                    ? Theme.Background
                     : role == BrowserButtonRole.Quiet ? Theme.Muted : Theme.Text
-                : BrowserVisual.Faint;
+                : Theme.Muted;
             button.FlatAppearance.BorderSize =
                 enabled && role == BrowserButtonRole.Ordinary ? 1 : 0;
             button.FlatAppearance.BorderColor =
                 enabled && role == BrowserButtonRole.Ordinary
-                    ? BrowserVisual.BorderStrong
+                    ? Theme.Border
                     : background;
             button.FlatAppearance.MouseOverBackColor =
                 role == BrowserButtonRole.Primary
                     ? Color.FromArgb(111, 208, 251)
-                    : BrowserVisual.SurfaceHover;
+                    : Theme.Surface;
             button.FlatAppearance.MouseDownBackColor =
                 role == BrowserButtonRole.Primary
-                    ? BrowserVisual.AccentDim
+                    ? Theme.Selection
                     : Theme.SelectionInactive;
         }
 
@@ -83,7 +83,7 @@ internal static class BrowserButtons
             button.Text,
             button.Font,
             bounds,
-            BrowserVisual.Faint,
+            Theme.Muted,
             TextFormatFlags.HorizontalCenter
             | TextFormatFlags.VerticalCenter
             | TextFormatFlags.NoPrefix

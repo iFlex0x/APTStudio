@@ -33,10 +33,8 @@ public sealed record AudioCatalog(
     int Previews,
     int Plugins)
 {
-    /// <summary>
-    /// Music previews live in MUS_STRUCTURE with truncated bodies and stale
-    /// RIFF sizes; the full tracks are in MUS_MEDIA and MUS_MEDIA_CHUNK0.
-    /// </summary>
+    // Music previews in MUS_STRUCTURE have truncated bodies and stale RIFF sizes;
+    // the full tracks are in MUS_MEDIA and MUS_MEDIA_CHUNK0.
     private const string PreviewPack = "MUS_STRUCTURE.PC.PCK";
 
     public static IReadOnlyList<string> DiscoverPacks(
@@ -115,22 +113,18 @@ public sealed record AudioCatalog(
                     (long Offset, uint Size) extent = (media.Offset, media.Size);
                     if (failedExtents.Contains(extent))
                     {
-                        // A duplicate reference to a failed extent reuses the
-                        // first result. Rescanning would charge the pack budget
-                        // again and add a second diagnostic for one bad body.
                         unreadable++;
                         continue;
                     }
 
                     if (!wemByExtent.TryGetValue(extent, out WemInfo? info))
                     {
-                        // Every unique extent is charged against one file-length
-                        // budget; duplicate references reuse this scan result.
+                        // Each unique extent is charged once against one file-length budget.
                         if (media.Size > stream.Length - scannedBytes)
                         {
                             failures.Add(new CatalogFailure(
                                 file,
-                                $"{pack.Name}: WEM scan budget exhausted after {scannedBytes} of "
+                                $"{pack.Name}: WEM read limit reached after {scannedBytes} of "
                                 + $"{stream.Length} bytes; uninspected media rows: "
                                 + $"{pack.Media.Count - mediaIndex}."));
                             break;
@@ -148,9 +142,6 @@ public sealed record AudioCatalog(
                         }
                         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
                         {
-                            // The pack table is structurally sound; keep its healthy media and
-                            // report one bounded diagnostic for the unreadable items. File I/O
-                            // can fail per body after the pack itself was read successfully.
                             if (unreadable == 0)
                             {
                                 firstBadId = media.Id;

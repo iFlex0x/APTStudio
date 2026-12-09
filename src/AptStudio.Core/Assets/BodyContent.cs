@@ -2,26 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Buffers;
-using System.Security.Cryptography;
 using AptStudio.Core.Containers;
 
 namespace AptStudio.Core.Assets;
 
-/// <summary>
-/// Exact byte comparison for physical body extents. Row metadata is compared
-/// before the bytes, so two rows at different locations are equivalent only
-/// when they describe the same object and hold the same stored bytes. This is
-/// deliberately stronger than comparing decoded geometry or preview pixels.
-/// </summary>
 public static class BodyContent
 {
     private const int BufferSize = 64 * 1024;
 
-    /// <summary>
-    /// True when both rows carry identical semantic metadata and identical
-    /// stored bytes. The row offset is a location, not metadata, and is
-    /// excluded from the comparison.
-    /// </summary>
+    // The row offset is a location, not metadata, so it is excluded.
     public static bool RowsEquivalent(
         AssetEntry left,
         AssetEntry right,
@@ -44,12 +33,7 @@ public static class BodyContent
             cancellationToken);
     }
 
-    /// <summary>
-    /// Exact equality for several stored body extents: metadata is compared
-    /// first, then bounded batches are read in lockstep chunks. The anchor is
-    /// reread once per batch, while handle usage is capped independently of
-    /// the occurrence count.
-    /// </summary>
+    // Batches cap open handles independently of the occurrence count.
     internal static bool RowsAllEquivalent(
         IReadOnlyList<AssetEntry> rows,
         CancellationToken cancellationToken = default)
@@ -85,9 +69,6 @@ public static class BodyContent
         byte[] otherBuffer = ArrayPool<byte>.Shared.Rent(BufferSize);
         try
         {
-            // Keep the anchor open and compare bounded batches of candidates.
-            // This preserves exact stored-byte proof without one handle per
-            // occurrence on an arbitrary catalog.
             for (int start = 1; start < rows.Count; start += rowsPerBatch)
             {
                 int end = Math.Min(rows.Count, start + rowsPerBatch);
@@ -150,12 +131,8 @@ public static class BodyContent
         }
     }
 
-    /// <summary>
-    /// Compares two byte extents without allocating the whole extent. The
-    /// streams are opened read-only with shared write access because the game
-    /// install remains live. A source that shrinks during the comparison is a
-    /// data error, not a difference.
-    /// </summary>
+    // Read-only with shared write access because the game install stays live. A source
+    // that shrinks during the comparison is a data error, not a difference.
     public static bool BytesEqual(
         string leftPath,
         long leftOffset,
@@ -186,8 +163,7 @@ public static class BodyContent
         if (leftOffset == rightOffset
             && StringComparer.Ordinal.Equals(leftFull, rightFull))
         {
-            // Same physical key is an identity shortcut, not proof that the
-            // extent still exists. Validate it before reporting equality.
+            // Same key is an identity shortcut, so the extent is still validated.
             cancellationToken.ThrowIfCancellationRequested();
             using FileStream same = OpenRead(leftFull);
             RequireExtent(same, leftOffset, leftLength, leftFull);
@@ -227,51 +203,7 @@ public static class BodyContent
         }
     }
 
-    /// <summary>
-    /// SHA-256 of one stored body extent, used to reject unequal candidates
-    /// before the exact comparison. A digest match is never accepted as proof
-    /// by itself.
-    /// </summary>
-    public static string ComputeDigest(
-        string path,
-        long offset,
-        long length,
-        CancellationToken cancellationToken = default)
-    {
-        if (length < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(length));
-        }
-
-        string fullPath = Path.GetFullPath(path);
-        using FileStream stream = OpenRead(fullPath);
-        RequireExtent(stream, offset, length, fullPath);
-        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
-        try
-        {
-            long position = 0;
-            while (position < length)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                int take = (int)Math.Min(BufferSize, length - position);
-                ReadExactly(stream, offset + position, buffer.AsSpan(0, take));
-                hash.AppendData(buffer, 0, take);
-                position += take;
-            }
-
-            return Convert.ToHexString(hash.GetHashAndReset());
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
-        }
-    }
-
-    /// <summary>
-    /// Compares the catalog metadata that describes a row's object. The sector
-    /// offset is a location and is intentionally excluded.
-    /// </summary>
+    // The sector offset is a location and is intentionally excluded.
     public static bool RowMetadataEqual(DpcEntry left, DpcEntry right) =>
         left.NameHash == right.NameHash
         && left.ClassHash == right.ClassHash

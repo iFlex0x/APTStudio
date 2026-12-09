@@ -16,8 +16,8 @@ internal sealed class PosePreview : Panel
     private readonly LoadGeneration _generation = new();
     private readonly Action<CancellationToken>? _beforeLoadForTest;
     private readonly Action? _afterLoadForTest;
-    // Bounds the pose load to one worker; a superseded load exits while waiting
-    // on its canceled token instead of stacking scene, skin and skeleton reads.
+    // Bounds the pose load to one worker; a superseded load exits while waiting on
+    // its canceled token instead of stacking scene, skin and skeleton reads.
     // Never disposed: no AvailableWaitHandle is used, and disposing during a
     // canceled waiter's unwind would replace cancellation with ObjectDisposedException.
     private readonly SemaphoreSlim _workerGate = new(1, 1);
@@ -69,10 +69,6 @@ internal sealed class PosePreview : Panel
 
     public int MissingTailFrames => _binding?.MissingTailFrames ?? 0;
 
-    /// <summary>
-    /// Non-fatal occurrence-resolution notices for the loaded pose, such as a
-    /// same-hash fallback to the only decodable body. Empty after a clean load.
-    /// </summary>
     public IReadOnlyList<string> Diagnostics => _diagnostics;
 
     public void ShowMessage(string text, bool error) =>
@@ -259,9 +255,8 @@ internal sealed class PosePreview : Panel
                     AnimationClip clip = readClip(loadToken);
                     scene.BindAnimation(clip);
 
-                    // Deform only when the caller explicitly asks for a frame. The
-                    // ordinary UI requests the bind pose, so its metadata load does not
-                    // evaluate the unverified skinned pose at all.
+                    // Deform only when the caller explicitly asks for a frame; the ordinary UI
+                    // requests the bind pose.
                     if (applied)
                     {
                         loadToken.ThrowIfCancellationRequested();
@@ -373,19 +368,5 @@ internal sealed class PosePreview : Panel
         _view.SetMesh(_scene.BindPose);
     }
 
-    public void SetWireframe(bool wireframe) => _view.SetWireframe(wireframe);
-
     public void Fit() => _view.Fit();
-
-    public void Reset()
-    {
-        if (_scene is null)
-        {
-            return;
-        }
-
-        _view.SetMesh(_scene.BindPose);
-        _frame = 0;
-        _applied = false;
-    }
 }

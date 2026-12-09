@@ -25,17 +25,6 @@ internal sealed record GameSessionLoad(
     int Generation,
     Task<GameSessionLoadResult> Completion);
 
-/// <summary>
-/// Owner-thread-affine authority for the current game session. Each load has two owners of one
-/// cancellation scope: the loader, which releases on publish, abandon, supersede, close or dispose;
-/// and the worker, which retains a reference before scheduling and releases it after the scheduled
-/// delegate ends. The source is disposed only after both references are released, so logical
-/// abandonment invalidates publication immediately while a non-cooperative worker can still use its
-/// token. A loaded but unpublished candidate keeps <see cref="IsLoading"/> true and stays in
-/// the current operation so <see cref="Abandon"/> and <see cref="Close"/> can dispose it.
-/// Publication retires the previous session until <see cref="EndApply"/> so a cancellation callback
-/// cannot interrupt the synchronous UI apply.
-/// </summary>
 internal sealed class GameSessionLoader : IDisposable
 {
     internal delegate GameSession SessionLoad(
@@ -47,10 +36,7 @@ internal sealed class GameSessionLoader : IDisposable
     private readonly int _ownerThreadId;
     private readonly SessionLoad _load;
 
-    // Contract for the scheduler seam: the returned task must not complete before the scheduled
-    // delegate ends. The worker's scope reference is released only after that task completes, so
-    // the token's guaranteed lifetime is tied to the same completion. The loader does not claim
-    // safety against a scheduler that reports completion early.
+    // The scheduled task must outlive its delegate; completion releases the token reference.
     private readonly Func<Func<GameSession>, CancellationToken, Task<GameSession>> _schedule;
     private readonly LoadGeneration _generation = new();
     private LoadOperation? _operation;
@@ -69,8 +55,6 @@ internal sealed class GameSessionLoader : IDisposable
         _ownerThreadId = Environment.CurrentManagedThreadId;
         _load = load ?? LoadDefault;
 
-        // The scheduler seam exists so tests can prove deferred and failed scheduling without
-        // thread-pool starvation. Production always uses Task.Run.
         _schedule = schedule ?? (static (work, token) => Task.Run(work, token));
     }
 
@@ -138,16 +122,13 @@ internal sealed class GameSessionLoader : IDisposable
         {
             _operation = null;
 
-            // Advance exactly once: this invalidates the detached generation before any cleanup
-            // callback runs, and the same number is reused for the new operation. A callback can
-            // therefore never observe the previous generation as current.
+            // Advance exactly once so this invalidates the detached generation before any cleanup
+            // callback runs; the same number is reused for the new operation.
             int generation = _generation.Begin();
 
             ThrowCleanupFault(CancelOperation(previous));
 
-            // Cancellation callbacks may have re-entered the loader. Do not start work on a loader
-            // the callback closed, and a callback cannot start a nested operation while this
-            // transition still owns the detach/start window.
+            // Cancellation callbacks may have re-entered the loader.
             if (_closed || _applyingGeneration != 0)
             {
                 throw new InvalidOperationException(
@@ -167,13 +148,8 @@ internal sealed class GameSessionLoader : IDisposable
         }
     }
 
-    /// <summary>
-    /// Publishes the exact pending candidate for a current generation. Publication authority is
-    /// the pending session reference plus the generation, never <see cref="GameSession.Revision"/>
-    /// alone: <see cref="FailApply"/> clears the current session, so revision 1 can legitimately
-    /// repeat for a later successful load. The monotonic revision check only rejects a candidate
-    /// that cannot supersede the currently published session.
-    /// </summary>
+    // Publication requires the pending session reference and generation; Revision alone
+    // can repeat after a failed apply.
     internal bool Publish(int generation, GameSession session)
     {
         VerifyOwner();
@@ -220,10 +196,8 @@ internal sealed class GameSessionLoader : IDisposable
             return;
         }
 
-        // Invalidate the detached generation before any cancellation callback runs. A callback
-        // must not be able to observe the abandoned operation as current, and a late queued
-        // progress or terminal message for it must not overwrite a newer load or published
-        // session. Non-matching generations return above without touching the newer authority.
+        // Invalidate the detached generation before any cancellation callback runs so a late
+        // progress or terminal message cannot overwrite a newer load or published session.
         _operation = null;
         _generation.Begin();
         ThrowCleanupFault(CancelOperation(operation));
@@ -256,10 +230,6 @@ internal sealed class GameSessionLoader : IDisposable
 
     internal bool IsCurrent(int generation) => _generation.IsCurrent(generation);
 
-    /// <summary>
-    /// True only while <paramref name="generation"/> still owns the scheduled worker operation.
-    /// Progress text is authoritative while the current operation has no candidate.
-    /// </summary>
     internal bool IsLoadActive(int generation)
     {
         VerifyOwner();
@@ -268,15 +238,6 @@ internal sealed class GameSessionLoader : IDisposable
             && operation.Generation == generation;
     }
 
-    /// <summary>
-    /// Ends a published apply that failed before the UI commit. Only the matching active apply can
-    /// fail; current and retired are detached before disposal so no callback can observe mixed
-    /// authority. The transition guard stays raised through cleanup, so a reentrant
-    /// <see cref="StartLoad"/> is rejected until the failed state is fully detached. Cleanup faults
-    /// are returned instead of thrown so the caller keeps the primary exception. Each session's
-    /// disposal fault is collected independently: one fault is returned as-is and two are returned
-    /// together in an <see cref="AggregateException"/>.
-    /// </summary>
     internal bool FailApply(int generation, out Exception? cleanupFault)
     {
         VerifyOwner();
@@ -296,15 +257,15 @@ internal sealed class GameSessionLoader : IDisposable
         Exception? currentFault = null;
         try
         {
-            // Retired first: the previous session is the older authority and must not outlive the
-            // candidate when both disposals run. Separate accumulators keep both faults.
+            // Retired first: the previous session is the older state and must not outlive the
+            // pending session when both disposals run. Separate accumulators keep both faults.
             DisposeSession(retired, ref retiredFault);
             DisposeSession(current, ref currentFault);
         }
         finally
         {
-            // Clear the apply state only after both sessions are disposed so no callback or
-            // reentrant command can observe a half-cleared apply.
+            // Clear the apply state only after both sessions are disposed so no reentrant command
+            // observes a half-cleared apply.
             _applyingGeneration = 0;
             _transitioning = false;
         }
@@ -375,9 +336,8 @@ internal sealed class GameSessionLoader : IDisposable
         }
         finally
         {
-            // The worker reference was retained before scheduling. Releasing it here, after the
-            // scheduled delegate has ended (including fault, cancellation and a synchronous
-            // scheduling failure), keeps the token valid for the whole worker lifetime.
+            // The worker reference was held before scheduling. Releasing it after the
+            // scheduled delegate ends keeps the token valid for the whole worker lifetime.
             operation.ReleaseWorkerScopeOnce();
         }
 

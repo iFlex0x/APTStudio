@@ -7,25 +7,11 @@ namespace AptStudio.Core.Audio;
 
 public static class WemConverter
 {
-    /// <summary>
-    /// Largest WEM this application retains for conversion. The largest measured
-    /// shipped body is 14,815,555 bytes; 16 MiB is a resource policy with modest
-    /// headroom, not a format limit. Callers should read through
-    /// <see cref="ReadWem"/> so an untrusted uint extent cannot become a huge or
-    /// negative managed allocation.
-    /// </summary>
     public const int MaxWemBytes = 16 * 1024 * 1024;
 
     private const int ReadChunkSize = 64 * 1024;
 
-    /// <summary>
-    /// Converts a packed Wwise Vorbis WEM to an Ogg stream. The AoTuV codebook
-    /// covers the shipped game; the default table is the fallback for other
-    /// Wwise builds. The conversion library has no cancellation callback, so the
-    /// token is observed before and after conversion only.
-    /// </summary>
-    public static byte[] ToOgg(byte[] wem) => ToOgg(wem, CancellationToken.None);
-
+    // AoTuV covers the shipped game; other Wwise builds fall back to the default table.
     public static byte[] ToOgg(byte[] wem, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(wem);
@@ -38,7 +24,7 @@ public static class WemConverter
         if (wem.Length > MaxWemBytes)
         {
             throw new InvalidDataException(
-                $"WEM is {wem.Length} bytes; the retained limit is {MaxWemBytes} bytes.");
+                $"WEM is {wem.Length} bytes; the limit is {MaxWemBytes} bytes.");
         }
 
         try
@@ -63,13 +49,6 @@ public static class WemConverter
         }
     }
 
-    /// <summary>
-    /// Reads exactly one WEM extent after validating the uint size against the
-    /// measured retained limit and the stream's physical length. The allocation
-    /// is made only after those checks. Reads are chunked so cancellation is
-    /// observed during a large copy; the conversion library itself is not
-    /// cancellable.
-    /// </summary>
     public static byte[] ReadWem(
         Stream stream,
         long offset,
@@ -100,7 +79,7 @@ public static class WemConverter
         if (size > MaxWemBytes)
         {
             throw new InvalidDataException(
-                $"{source}: WEM size {size} exceeds the {MaxWemBytes}-byte retained limit.");
+                $"{source}: WEM size {size} exceeds the {MaxWemBytes}-byte limit.");
         }
 
         long length = stream.Length;
@@ -131,11 +110,6 @@ public static class WemConverter
         return wem;
     }
 
-    /// <summary>
-    /// Reads a bounded WEM extent and converts it. Use this overload when the
-    /// caller has an archive stream and a catalog <c>uint</c> size; the read is
-    /// checked before allocation and conversion.
-    /// </summary>
     public static byte[] ToOgg(
         Stream stream,
         long offset,

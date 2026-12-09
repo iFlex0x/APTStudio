@@ -26,8 +26,7 @@ public sealed record MaterialHead(
     public const ulong MaterialClass = 0x310BB7F1CFC1D4FF;
     public const ulong AnimClass = 0x41BB11CBB6797865;
 
-    // The cast keeps the constant out of the uint overload: int + uint binds
-    // the constant to uint and wraps before the assignment to long.
+    // The cast avoids int + uint binding, which would narrow the constant before widening.
     public long PayloadOffset => (long)HeaderSize + InfoSize + PaddingSize;
 
     public long TotalSize => (long)HeaderSize + BodySize;

@@ -16,7 +16,7 @@ internal static class AudioCommands
     internal static int Audio(CliContext context, string gameRoot)
     {
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.Expected(1, () =>
+        return CliErrors.Expected(() =>
         {
             Stopwatch watch = Stopwatch.StartNew();
             AudioCatalog catalog = AudioCatalog.Load(profile);
@@ -69,7 +69,6 @@ internal static class AudioCommands
         OutputDestination destination = CliOutput.Require(profile.Root, outputPath, overwrite);
         string? source = null;
 
-        // Ctrl+C must also cancel the catalog scan before conversion begins.
         using CancellationTokenSource conversion = new();
         ConsoleCancelEventHandler cancelHandler = (_, eventArgs) =>
         {
@@ -79,7 +78,7 @@ internal static class AudioCommands
         Console.CancelKeyPress += cancelHandler;
         try
         {
-            return CliErrors.Expected(1, () =>
+            return CliErrors.Expected(() =>
             {
                 AudioCatalog catalog = AudioCatalog.Load(
                     profile, cancellationToken: conversion.Token);
@@ -148,7 +147,6 @@ internal static class AudioCommands
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    // Use the same output failure code as texture export.
                     throw new CliCommandException(2, ex.Message);
                 }
 

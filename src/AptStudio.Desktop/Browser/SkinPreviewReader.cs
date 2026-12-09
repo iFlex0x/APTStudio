@@ -8,12 +8,6 @@ using AptStudio.Core.Skins;
 
 namespace AptStudio.Desktop.Browser;
 
-/// <summary>
-/// Reads one skin occurrence into the immutable data the skin preview applies. This is the
-/// worker-side body read; cancellation and publication remain with <see cref="PreviewPipeline"/>.
-/// Each part carries its own resolved mesh and packet evidence so the preview cannot pair a
-/// surface with another part's entry.
-/// </summary>
 internal static class SkinPreviewReader
 {
     internal static Task<SkinPreviewData> ReadAsync(
@@ -61,9 +55,6 @@ internal static class SkinPreviewReader
                                 part.Index,
                                 part.MeshHash,
                                 part.VertexCount,
-                                part.Stride,
-                                part.PacketCount,
-                                part.PacketsParsed,
                                 part.MaterialHash),
                             resolver.ResolvePart(part.MeshHash),
                             skin.ReadMaterialSignatures(part).ToImmutableArray()));
@@ -85,10 +76,8 @@ internal static class SkinPreviewReader
                 catch (Exception ex) when (ex is InvalidDataException or IOException
                     or UnauthorizedAccessException or NotSupportedException)
                 {
-                    // The skin parser can only see an unreadable mesh shape as a
-                    // missing vertex count. Keep the specific mesh reason that the
-                    // resolver already recorded instead of losing it in the
-                    // parser's generic block message.
+                    // The skin parser sees an unreadable mesh shape only as a missing vertex count.
+                    // Keep the specific mesh reason the resolver already recorded.
                     string? diagnostic = resolver.Diagnostics.FirstOrDefault();
                     if (diagnostic is null
                         || ex.Message.Contains(diagnostic, StringComparison.Ordinal))
@@ -112,7 +101,7 @@ internal static class SkinPreviewReader
 
     private static void RequireCurrent(AssetEntry entry)
     {
-        if (entry.Revision is { } revision && !revision.Matches(entry.BodyArchivePath))
+        if (!ModelSource.IsCurrent(entry))
         {
             throw new InvalidDataException(
                 $"Skin 0x{entry.NameHash:X16} changed since cataloging.");

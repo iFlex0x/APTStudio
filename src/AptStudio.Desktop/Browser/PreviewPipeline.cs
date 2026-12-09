@@ -57,13 +57,7 @@ internal sealed record PreviewTextureOutcome(
     ModelTextureSet? Textures,
     Exception? Error);
 
-/// <summary>
-/// Owner-thread-affine lifecycle for the three detail previews. It owns request authority,
-/// cancellation scopes, the last accepted preview data and mesh/skin texture request state;
-/// callers supply the model-texture provider, controls, navigation and presentation.
-/// Public members and result application are expected on the UI thread. Authority changes
-/// precede cancellation callbacks, which may synchronously enter the pipeline again.
-/// </summary>
+// Owner-thread state for the three detail previews; result application runs on the UI thread.
 internal sealed class PreviewPipeline : IDisposable
 {
     private readonly Func<AssetEntry, CancellationToken, Task<MeshSurface>> _meshLoader;
@@ -223,22 +217,6 @@ internal sealed class PreviewPipeline : IDisposable
             ? LoadCoreAsync(_skeleton, scope, async token =>
                 new SkeletonPreviewData(entry, key, await _skeletonLoader(entry, token)))
             : CanceledLoad<SkeletonPreviewData>();
-    }
-
-    internal bool NeedsMeshTextures(string textureKey)
-    {
-        ArgumentNullException.ThrowIfNull(textureKey);
-        return _mesh.Current is not null
-            && _mesh.IsRunning
-            && _meshTextures.Needs(textureKey);
-    }
-
-    internal bool NeedsSkinTextures(string textureKey)
-    {
-        ArgumentNullException.ThrowIfNull(textureKey);
-        return _skin.Current is not null
-            && _skin.IsRunning
-            && _skinTextures.Needs(textureKey);
     }
 
     internal async Task<PreviewTextureOutcome> ResolveMeshTexturesAsync(
@@ -406,7 +384,6 @@ internal sealed class PreviewPipeline : IDisposable
         }
     }
 
-    /// <summary>Cancels the preview scopes present at entry without dropping loaded data.</summary>
     internal void CancelAll()
     {
         CancellationScope? mesh = _mesh.Scope;
@@ -422,10 +399,6 @@ internal sealed class PreviewPipeline : IDisposable
         ThrowFirst(firstFault);
     }
 
-    /// <summary>
-    /// Detaches every preview authority, then cancels it. Detaching first keeps a cancellation
-    /// callback from observing the old request as current. Idempotent.
-    /// </summary>
     internal void Reset()
     {
         CancellationScope? mesh = DetachMesh();
@@ -496,8 +469,8 @@ internal sealed class PreviewPipeline : IDisposable
         }
     }
 
-    // The request owns the child and its registration. Route both cancellation paths through
-    // CancellationScope so inline completion cannot dispose a source while Cancel is active.
+    // The request owns the child and its registration; routing both cancellation paths through
+    // CancellationScope prevents inline completion from disposing a source while Cancel is active.
     private static CancellationTokenRegistration LinkTexture(
         CancellationScope owner, CancellationScope scope) =>
         owner.Token.UnsafeRegister((_, _) => scope.Cancel(), null);
@@ -613,8 +586,8 @@ internal sealed class PreviewPipeline : IDisposable
             return false;
         }
 
-        // The slot owns the creator reference. A reentrant change can retire it before the
-        // loader starts. Only acquire a worker reference once cancellation callbacks return.
+        // The slot owns the creator reference. A reentrant change can retire it before the loader
+        // starts, so a worker reference is acquired only after cancellation callbacks return.
         public bool TryStartReplacement(
             CancellationScope replacement,
             CancellationScope? previous)
@@ -669,8 +642,6 @@ internal sealed class PreviewPipeline : IDisposable
     {
         public (string Key, CancellationScope Scope)? Pending { get; set; }
         public string? ResolvedKey { get; set; }
-
-        public bool Needs(string key) => Pending?.Key != key && ResolvedKey != key;
 
         public void Pause() => Detach()?.Cancel();
 

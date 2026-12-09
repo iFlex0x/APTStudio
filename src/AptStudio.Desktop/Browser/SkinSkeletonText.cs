@@ -11,7 +11,7 @@ internal static class SkinSkeletonText
     {
         if (bindingError is not null)
         {
-            return "Skin binding unavailable";
+            return $"Skin binding unavailable: {bindingError}";
         }
 
         return binding is { HasSkeleton: true }

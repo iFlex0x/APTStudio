@@ -16,21 +16,11 @@ internal enum MaterialCopyChoice
     UserSelection,
 }
 
-/// <summary>
-/// Injection of the physical-occurrence authority into the copy chooser. The
-/// chooser never performs body reads; the caller computes this off the UI thread.
-/// <see cref="EquivalenceVerified"/> is true only for a clean equivalence set
-/// whose accepted rows still match captured revisions.
-/// </summary>
 internal sealed record MaterialCopyEvidence(
     BodyOccurrenceResolution Resolution,
     bool EquivalenceVerified);
 
-/// <summary>
-/// One material slot's texture-hash candidates. The material body stores a hash reference, not an
-/// archive-qualified body. <see cref="SelectedIndex"/> is therefore an explicitly chosen or
-/// accepted occurrence, never proof that the material owns that physical body.
-/// </summary>
+// A material slot stores a texture hash reference, not an archive-qualified body.
 internal sealed record MaterialSlotResolution(
     MaterialSlot Slot,
     IReadOnlyList<TextureOccurrence> Candidates,
@@ -49,9 +39,6 @@ internal sealed record MaterialSlotResolution(
             ? Candidates[SelectedIndex]
             : null;
 
-    public bool CanOpenTexture => Selected is not null;
-
-    public bool IsAmbiguous => Candidates.Count > 1 && SelectedIndex < 0;
 }
 
 internal static class MaterialCopyResolver
@@ -80,7 +67,7 @@ internal static class MaterialCopyResolver
                 -1,
                 -1,
                 MaterialCopyChoice.None,
-                "No catalog texture occurrence matches this slot hash.");
+                "No catalog texture copy matches this slot hash.");
         }
 
         int[] accepted = evidence is null
@@ -118,8 +105,8 @@ internal static class MaterialCopyResolver
                 0,
                 -1,
                 MaterialCopyChoice.None,
-                "The previously selected texture occurrence is not in the accepted " +
-                "occurrence set. Select a copy; body association is not proven.");
+                "The previously selected texture is not among the matching copies. " +
+                "Select a copy; the material's body is not confirmed.");
         }
 
         if (selectedKey is not null)
@@ -130,8 +117,8 @@ internal static class MaterialCopyResolver
                 0,
                 -1,
                 MaterialCopyChoice.None,
-                "The selected texture occurrence is no longer in the catalog. " +
-                "Select a copy; body association is not proven.");
+                "The selected texture is no longer in the catalog. " +
+                "Select a copy; the material's body is not confirmed.");
         }
 
         if (ordered.Length == 1)
@@ -142,8 +129,8 @@ internal static class MaterialCopyResolver
                 0,
                 0,
                 MaterialCopyChoice.OnlyCandidate,
-                "Only catalog occurrence for this hash. The material stores a hash reference, " +
-                "not a proven body association.");
+                "Only catalog match for this hash. The material stores a hash reference, " +
+                "not a confirmed body association.");
         }
 
         if (evidence is null)
@@ -151,7 +138,7 @@ internal static class MaterialCopyResolver
             return Unresolved(
                 slot,
                 ordered,
-                $"{ordered.Length:N0} texture candidates reference this hash. " +
+                $"{ordered.Length:N0} texture copies reference this hash. " +
                 "Body equivalence was not established; select a copy before previewing.");
         }
 
@@ -164,9 +151,8 @@ internal static class MaterialCopyResolver
                 return Unresolved(
                     slot,
                     ordered,
-                    $"{ordered.Length:N0} texture candidates appear equivalent from " +
-                    "unverified or rejected evidence. Select a copy explicitly; cached " +
-                    "equivalence is not reused.");
+                    $"{ordered.Length:N0} texture copies appear equivalent, but the comparison " +
+                    "was inconclusive. Select a copy explicitly.");
             }
 
             if (representative < 0)
@@ -174,7 +160,7 @@ internal static class MaterialCopyResolver
                 return Unresolved(
                     slot,
                     ordered,
-                    "No accepted occurrence matches the catalog rows. Select a copy explicitly.");
+                    "No matching copy corresponds to the catalog rows. Select a copy explicitly.");
             }
 
             return new MaterialSlotResolution(
@@ -183,8 +169,8 @@ internal static class MaterialCopyResolver
                 0,
                 representative,
                 MaterialCopyChoice.ProvenEquivalent,
-                $"{accepted.Length:N0} accepted catalog copies resolve to one stored-equivalence " +
-                "set. The material stores a hash reference.");
+                $"{accepted.Length:N0} catalog copies have identical stored data. " +
+                "The material stores a hash reference.");
         }
 
         if (resolution.Kind == BodyOccurrenceKind.Single && resolution.IsFallback)
@@ -194,7 +180,7 @@ internal static class MaterialCopyResolver
                 return Unresolved(
                     slot,
                     ordered,
-                    "The fallback occurrence is not in the catalog copy list. Select a copy.");
+                    "The fallback texture is not in the catalog copy list. Select a copy.");
             }
 
             return new MaterialSlotResolution(
@@ -203,8 +189,8 @@ internal static class MaterialCopyResolver
                 0,
                 representative,
                 MaterialCopyChoice.SoleDecodableFallback,
-                "Only one catalog copy was decodable; using it as a fallback, not as " +
-                "proof that the other copies are equivalent.");
+                "Only one catalog copy could be decoded; it is used as a fallback and the " +
+                "other copies are not assumed equivalent.");
         }
 
         if (resolution.Kind == BodyOccurrenceKind.Single)
@@ -214,7 +200,7 @@ internal static class MaterialCopyResolver
                 return Unresolved(
                     slot,
                     ordered,
-                    "The accepted occurrence is not in the catalog copy list. Select a copy.");
+                    "The matched texture is not in the catalog copy list. Select a copy.");
             }
 
             return new MaterialSlotResolution(
@@ -223,7 +209,7 @@ internal static class MaterialCopyResolver
                 0,
                 representative,
                 MaterialCopyChoice.OnlyCandidate,
-                "Only one physical bitmap occurrence is accepted for this hash. " +
+                "Only one physical bitmap copy matches this hash. " +
                 "The material stores a hash reference.");
         }
 
@@ -231,9 +217,9 @@ internal static class MaterialCopyResolver
             slot,
             ordered,
             resolution.Kind == BodyOccurrenceKind.Ambiguous
-                ? $"{ordered.Length:N0} texture candidates reference this hash and their " +
+                ? $"{ordered.Length:N0} texture copies reference this hash and their " +
                     "stored bodies differ. Select a copy before previewing."
-                : "No catalog occurrence was accepted for this hash. See the texture " +
+                : "No catalog copy matched this hash. See the texture " +
                     "diagnostics before selecting a copy.");
     }
 
@@ -249,10 +235,6 @@ internal static class MaterialCopyResolver
             MaterialCopyChoice.None,
             context);
 
-    // Accepted rows can outnumber the copy list by an order of magnitude:
-    // one logical material slot can resolve through hundreds of archive rows
-    // to the same physical bodies. Normalize each path once and compare keys
-    // instead of re-normalizing both sides for every pair.
     private static HashSet<BodyKey> AcceptedBodies(BodyOccurrenceResolution resolution)
     {
         HashSet<BodyKey> bodies = new(BodyKey.PhysicalComparer);
@@ -344,8 +326,8 @@ internal static class MaterialCopyResolver
     {
         TextureOccurrence copy = candidates[index];
         string label = MaterialCopyText.Label(copy, candidates);
-        return $"Selected texture occurrence: {label} ({index + 1:N0} of " +
-            $"{candidates.Count:N0}). Hash reference only; body association is not proven.";
+        return $"Selected texture copy: {label} ({index + 1:N0} of " +
+            $"{candidates.Count:N0}). Hash reference only; body association is not confirmed.";
     }
 }
 

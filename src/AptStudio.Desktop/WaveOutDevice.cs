@@ -5,10 +5,6 @@ using System.Runtime.InteropServices;
 
 namespace AptStudio.Desktop;
 
-/// <summary>
-/// Narrow seam over the winmm waveOut calls. Each member returns the raw
-/// MMRESULT so playback can base buffer ownership on the driver's response.
-/// </summary>
 internal interface IWaveOutDevice
 {
     int Open(out IntPtr handle, ref WaveFormatEx format);

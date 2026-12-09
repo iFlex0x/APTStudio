@@ -3,17 +3,9 @@
 
 namespace AptStudio.Desktop.Browser;
 
-/// <summary>
-/// Monotonic elapsed-time driver shared by the animation playback surfaces.
-/// Counted-layout clips use the verified 30/60 Hz key grid: frame f is at
-/// f / KeyRate, and the clip wraps after the final key. Legacy inferred clips
-/// keep the old nominal duration mapping. The runtime interpolates between
-/// keys; this preview selects a discrete key and does not claim interpolation.
-/// </summary>
 internal sealed class AnimationPlaybackClock
 {
-    /// <summary>Measured fallback key rate for legacy clips with no usable duration.</summary>
-    public const double MeasuredKeyRate = 30.0;
+    public const double DefaultKeyRate = 30.0;
 
     private readonly Func<long> _timestampMilliseconds;
     private long _startedAt;
@@ -48,12 +40,6 @@ internal sealed class AnimationPlaybackClock
         int frame, int frameCount, double durationSeconds) =>
         OffsetForFrame(frame, frameCount, frameCount, durationSeconds);
 
-    /// <summary>
-    /// Maps a decoded frame to its nominal key position on the declared span.
-    /// The final declared key maps to <paramref name="durationSeconds"/>;
-    /// decoded frames beyond <paramref name="frameCount"/> are clamped to the
-    /// last decoded frame, so the assumed tail is held rather than compressed.
-    /// </summary>
     public static double OffsetForFrame(
         int frame, int frameCount, int keyCount, double durationSeconds)
     {
@@ -68,10 +54,6 @@ internal sealed class AnimationPlaybackClock
         return at * duration / (keys - 1);
     }
 
-    /// <summary>
-    /// Maps a decoded frame on the verified key grid. Used for counted-layout
-    /// clips; <paramref name="durationSeconds"/> is not consulted.
-    /// </summary>
     public static double OffsetForFrame(
         int frame, int frameCount, int keyCount, double durationSeconds,
         int keyRate, bool verifiedTiming)
@@ -90,12 +72,6 @@ internal sealed class AnimationPlaybackClock
         return at / (double)keyRate;
     }
 
-    /// <summary>
-    /// Samples a frame on the verified key grid using an explicit discrete
-    /// preview endpoint policy: each key occupies one 1/keyRate interval, so the
-    /// final key is held for a full interval before the loop wraps. This is a
-    /// preview hold, not native interpolation; native key times remain f/keyRate.
-    /// </summary>
     public static int FrameAt(
         double elapsedSeconds, int frameCount, int keyCount, double durationSeconds,
         int keyRate, bool verifiedTiming)
@@ -127,19 +103,10 @@ internal sealed class AnimationPlaybackClock
         return Math.Clamp(key, 0, frameCount - 1);
     }
 
-    /// <summary>
-    /// Samples a frame index from the monotonic elapsed position. An elapsed
-    /// position at or beyond the declared duration wraps to the first frame.
-    /// </summary>
     public static int FrameAt(
         double elapsedSeconds, int frameCount, double durationSeconds) =>
         FrameAt(elapsedSeconds, frameCount, frameCount, durationSeconds);
 
-    /// <summary>
-    /// Samples a frame index from the monotonic elapsed position using the
-    /// declared key grid. A position inside the unverified tail clamps to the
-    /// last decoded frame; the duration boundary wraps to frame 0.
-    /// </summary>
     public static int FrameAt(
         double elapsedSeconds, int frameCount, int keyCount, double durationSeconds)
     {
@@ -162,9 +129,7 @@ internal sealed class AnimationPlaybackClock
         }
 
         double scaled = position / duration * (keys - 1);
-        // Playback chooses the nearest decoded key. The runtime sampler itself
-        // interpolates between the floor key and its successor; this preview does
-        // not yet interpolate, so nearest-key selection is the explicit policy.
+        // Playback picks the nearest decoded key; this preview does not interpolate.
         int key = (int)Math.Round(scaled, MidpointRounding.AwayFromZero);
         return Math.Clamp(key, 0, frameCount - 1);
     }
@@ -176,7 +141,7 @@ internal sealed class AnimationPlaybackClock
             return durationSeconds;
         }
 
-        // Only an unusable footer duration falls back to the measured key grid.
-        return keyCount > 1 ? (keyCount - 1) / MeasuredKeyRate : 0;
+        // Only an unusable footer duration falls back to the default key rate.
+        return keyCount > 1 ? (keyCount - 1) / DefaultKeyRate : 0;
     }
 }

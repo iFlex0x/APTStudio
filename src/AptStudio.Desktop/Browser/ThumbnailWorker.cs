@@ -23,10 +23,7 @@ internal readonly record struct ThumbnailWorkerLimits(
         ArgumentOutOfRangeException.ThrowIfLessThan(FailureSuppressionThreshold, 1);
         if (CompletedLimit < VisibleLimit)
         {
-            // Completion eviction only has to drop a non-viewport entry when the incoming key is
-            // in the viewport. The bound guarantees one exists: completed holds CompletedLimit
-            // keys, at most VisibleLimit of them are in the viewport, and the incoming key is not
-            // already completed.
+            // The completed/visible bounds guarantee a non-viewport entry is available to evict.
             throw new ArgumentException(
                 "The completed limit must be at least the visible limit.",
                 nameof(CompletedLimit));
@@ -34,22 +31,13 @@ internal readonly record struct ThumbnailWorkerLimits(
     }
 }
 
-/// <summary>
-/// Terminal worker fault. The message is safe to show in the UI: it names the operation but never
-/// includes a path, key or exception text. Callers that need diagnostics use BaseException.
-/// </summary>
 internal sealed record ThumbnailFault(
     string Operation,
     string Message,
     Exception BaseException,
     int Generation);
 
-/// <summary>
-/// Owns the complete thumbnail worker lifecycle for one cache: published store, failure set,
-/// viewport, visible/pending/completed state, wake coalescing, content generation, fault epoch and
-/// disposal. One instance is driven by exactly one owner thread; the producer and drain callback are
-/// delegates supplied by the concrete cache wrapper.
-/// </summary>
+// Decode on the producer thread; publication and bitmap eviction stay on the owner thread.
 internal sealed class ThumbnailWorker<TKey, TSource> : IDisposable
     where TKey : notnull
 {
@@ -124,24 +112,12 @@ internal sealed class ThumbnailWorker<TKey, TSource> : IDisposable
         _worker = Task.Run(WorkAsync);
     }
 
-    /// <summary>
-    /// Raised on the owner thread when an unexpected producer fault stops the worker. A rejected
-    /// synchronization-context post suppresses only the event; <see cref="Fault"/> stays queryable.
-    /// </summary>
     public event EventHandler<ThumbnailFault>? Faulted;
 
-    /// <summary>Raised on the owner thread after a successful <see cref="TryRecover"/>.</summary>
     public event EventHandler? Recovered;
 
-    /// <summary>
-    /// One event per non-empty drain batch. The source is the last published entry and the count is
-    /// the number of entries published by that batch.
-    /// </summary>
     internal event Action<TSource, int>? BatchPublished;
 
-    /// <summary>
-    /// Cache-owned bitmap. Callers may draw the returned reference but must not dispose it.
-    /// </summary>
     public Bitmap Placeholder => _placeholder;
 
     public ThumbnailFault? Fault
@@ -295,23 +271,10 @@ internal sealed class ThumbnailWorker<TKey, TSource> : IDisposable
         }
     }
 
-    /// <summary>
-    /// Internal test-only signal raised after this worker disposes an image in any path: rejected
-    /// producer output, completion eviction, capacity drop, reset or dispose. Production never
-    /// subscribes.
-    /// </summary>
     internal Action<Bitmap>? ImageDisposedForTest { get; set; }
 
-    /// <summary>
-    /// Internal test-only subset of <see cref="ImageDisposedForTest"/> for producer output that was
-    /// rejected as stale or after shutdown.
-    /// </summary>
     internal Action<Bitmap>? ProducerImageDisposedForTest { get; set; }
 
-    /// <summary>
-    /// Test-only gate that keeps a faulted worker between recording its fault and exiting. It makes
-    /// the faulted-but-not-exited recovery branch deterministic without sleeping.
-    /// </summary>
     internal ManualResetEventSlim? FaultExitGateForTest { get; set; }
 
     public bool TryGetPublished(TKey key, [NotNullWhen(true)] out Bitmap? image)
@@ -324,12 +287,6 @@ internal sealed class ThumbnailWorker<TKey, TSource> : IDisposable
         }
     }
 
-    /// <summary>
-    /// Replaces the visible request set. The viewport records up to VisibleLimit distinct keys,
-    /// including entries already cached, in flight, completed or suppressed; only keys that still
-    /// need a producer run are queued. Queued work that is no longer visible is dropped, while an
-    /// in-flight producer result stays valid for its content generation.
-    /// </summary>
     public int SetVisible(IReadOnlyList<TSource> sources)
     {
         ArgumentNullException.ThrowIfNull(sources);
@@ -353,8 +310,7 @@ internal sealed class ThumbnailWorker<TKey, TSource> : IDisposable
 
                     TKey key = _keyOf(source);
                     // Cached, in-flight, completed and suppressed keys still consume a viewport
-                    // slot: the completion bound guarantees a non-viewport entry to evict while
-                    // the current rows stay resident.
+                    // slot, so the completion bound always has a non-viewport entry to evict.
                     if (!_viewport.Add(key)
                         || _pending.Contains(key)
                         || _failed.IsSuppressed(key)
@@ -369,8 +325,8 @@ internal sealed class ThumbnailWorker<TKey, TSource> : IDisposable
             }
 
             queued = _visible.Count;
-            // A completed key is skipped above, so no later completion will retry a drain post that
-            // failed. Repost here; PostDrain coalesces when a post is already in flight.
+            // A completed key is skipped above, so a failed drain post is retried here; PostDrain
+            // coalesces when a post is already in flight.
             repost = _completed.Count > 0 && _drainTicket == 0 && !_shutdown;
             if (queued > 0)
             {
@@ -398,11 +354,6 @@ internal sealed class ThumbnailWorker<TKey, TSource> : IDisposable
         }
     }
 
-    /// <summary>
-    /// Drops visible, pending, failed and published thumbnails for the next content generation.
-    /// In-flight results from the previous generation are disposed by the producer. If the worker is
-    /// faulted and has exited, Reset attempts one recovery after the state is clear.
-    /// </summary>
     public void Reset()
     {
         EnsureOwner();
@@ -423,9 +374,6 @@ internal sealed class ThumbnailWorker<TKey, TSource> : IDisposable
             _pending.Clear();
             _failed.Clear();
             _viewport.Clear();
-            // A posted drain that has not run yet still belongs to this cache; allow the next
-            // completion or recovery to post a fresh one. The stale ticket is not current, so
-            // its callback cannot drain this generation.
             _drainTicket = 0;
             DrainCompletedLocked(released);
         }
@@ -435,12 +383,6 @@ internal sealed class ThumbnailWorker<TKey, TSource> : IDisposable
         TryRecover();
     }
 
-    /// <summary>
-    /// Returns before a worker blocked in the producer exits. Cleanup of the cancellation source and
-    /// signal is transferred to the worker when it has not completed; process exit is the final
-    /// fallback. This is not a successful shutdown claim. Dispose cancels and never releases a wake
-    /// credit.
-    /// </summary>
     public void Dispose()
     {
         EnsureOwner();
@@ -496,12 +438,6 @@ internal sealed class ThumbnailWorker<TKey, TSource> : IDisposable
         }
     }
 
-    /// <summary>
-    /// Owner-thread recovery from a terminal fault. A blocked old worker is never joined or waited
-    /// for; recovery is refused until that worker has exited. The published store, completed images
-    /// and placeholder are preserved; visible/pending/viewport state is cleared and the fault epoch
-    /// advances so stale fault or recovery posts cannot fire.
-    /// </summary>
     public bool TryRecover()
     {
         EnsureOwner();
@@ -758,11 +694,6 @@ internal sealed class ThumbnailWorker<TKey, TSource> : IDisposable
         _completedKeys.Add(key);
     }
 
-    /// <summary>
-    /// Called from the worker boundary after any unhandled producer exception. Expected per-item
-    /// IO/format failures never reach this method. A fault during shutdown is swallowed because
-    /// there is no live UI session left to observe it.
-    /// </summary>
     private void RecordFault(Exception exception, CancellationTokenSource cancel)
     {
         ThumbnailFault? fault = null;
@@ -844,12 +775,6 @@ internal sealed class ThumbnailWorker<TKey, TSource> : IDisposable
         }
     }
 
-    /// <summary>
-    /// Owner-thread fallback for a pending fault or a recovery notification whose
-    /// synchronization-context post was rejected. Pending state is cleared before the event is
-    /// raised, so an accepted callback and a reconciliation pass cannot both fire it. An accepted
-    /// recovery callback keeps ownership until a newer fault or recovery supersedes it.
-    /// </summary>
     public void ReconcileStatus()
     {
         EnsureOwner();
@@ -961,9 +886,8 @@ internal sealed class ThumbnailWorker<TKey, TSource> : IDisposable
                 && !_disposed
                 && ReferenceEquals(_fault, requested))
             {
-                // One retry only, and only for the fault that asked for it. TryRecover clears the
-                // request on success; a rejected post leaves the cache faulted for an explicit
-                // Reset/TryRecover rather than spinning.
+                // One retry only, and only for the fault that asked for it. A rejected post leaves
+                // the cache faulted for an explicit Reset/TryRecover rather than spinning.
                 retryFault = requested;
                 _recoveryRequest = null;
             }
@@ -1029,8 +953,7 @@ internal sealed class ThumbnailWorker<TKey, TSource> : IDisposable
         {
             // The UI context can reject work while the process is shutting down. Keep the completed
             // item queued so the next completion, visible pass or recovery retries the drain; the
-            // final owner-thread Dispose also drains and disposes it. Only this post's ticket is
-            // cleared: a newer generation may already own the drain flag.
+            // final owner-thread Dispose also drains it.
             lock (_gate)
             {
                 if (_drainTicket == ticket)
@@ -1068,7 +991,6 @@ internal sealed class ThumbnailWorker<TKey, TSource> : IDisposable
 
         if (published > 0 && last is { } publishedLast)
         {
-            // One event per coalesced drain batch; the source identifies the last published row.
             BatchPublished?.Invoke(publishedLast.Source, published);
         }
     }

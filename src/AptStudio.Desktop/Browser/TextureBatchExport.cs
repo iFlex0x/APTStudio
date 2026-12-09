@@ -13,11 +13,6 @@ internal readonly record struct TextureBatchExportResult(
     BatchExportFailure? FirstFailure,
     bool Canceled);
 
-/// <summary>
-/// Runs one captured batch. Each item revalidates the live session and its own source before
-/// reading and at the atomic commit. An item that fails is counted and skipped; later items
-/// still run. Cancellation stops before the next item and reports the counts reached.
-/// </summary>
 internal static class TextureBatchExport
 {
     public static TextureBatchExportResult Run(
@@ -38,8 +33,7 @@ internal static class TextureBatchExport
         HashSet<string> used = new(StringComparer.OrdinalIgnoreCase);
 
         // Retain the session lifetime for the whole run so a disposal cannot release the token
-        // source while a per-item render is still using it. Acquisition failure keeps the
-        // existing per-item closed-session failure path.
+        // source while a per-item render is still using it.
         GameSessionLease? lease = null;
         try
         {
@@ -68,14 +62,13 @@ internal static class TextureBatchExport
                                 beforeCommit: () => RequireLiveSession(session),
                                 beforeMove: () =>
                                 {
-                                    // The one-way authority is granted after the final
-                                    // source/session check and immediately before the move.
-                                    // Disposal after this point waits for the move instead of
-                                    // revoking it.
+                                    // One-way commit permission granted after the final
+                                    // source/session check; disposal after this point waits for
+                                    // the move.
                                     if (!session.TryBeginCommit(out GameSessionCommit? commit))
                                     {
                                         throw new IOException(
-                                            TextureExportMessages.ClosedSession);
+                                            BrowserMessages.SessionClosed);
                                     }
 
                                     return commit;
@@ -114,7 +107,7 @@ internal static class TextureBatchExport
     {
         if (session.IsDisposed)
         {
-            throw new IOException(TextureExportMessages.ClosedSession);
+            throw new IOException(BrowserMessages.SessionClosed);
         }
     }
 

@@ -15,18 +15,13 @@ public sealed record MaterialHit(
 
 public static class MaterialScanner
 {
-    // 2: header extents are 64-bit; parser-version-1 caches can contain hit
-    // sizes produced by the wrapped 32-bit expression.
+    // 2: header extents are 64-bit; version-1 caches can hold wrapped 32-bit hit sizes.
     public const uint ParserVersion = 2;
 
     private const int ChunkSize = 8 * 1024 * 1024;
     private const int Overlap = 7;
 
-    // Measured on 2026-12-01 across 314 installed DPC archives: 235,418 total
-    // hits and a maximum of 58,848 per archive. 131,072 keeps 2.23x headroom
-    // and bounds the hit list plus its cache envelope. This is a resource
-    // policy, not a format limit. MaterialCache applies the same per-family
-    // count limit before allocating a cached row list.
+    // Bounds the hit list and its cache envelope; a resource policy, not a format limit.
     internal const int MaxHits = 131_072;
     private static readonly byte[] Magic = [0xFF, 0xD4, 0xC1, 0xCF, 0xF1, 0xB7, 0x0B, 0x31];
     private static readonly byte[] AnimMagic = [0x65, 0x78, 0x79, 0xB6, 0xCB, 0x11, 0xBB, 0x41];
@@ -99,8 +94,6 @@ public static class MaterialScanner
         Span<byte> header = stackalloc byte[MaterialHead.HeaderSize];
         while (start < limit)
         {
-            // A dense archive can otherwise spend an unbounded time here after
-            // the chunk-level check has already passed.
             cancellationToken.ThrowIfCancellationRequested();
             int found = buffer.AsSpan(start, limit - start).IndexOf(magic);
             if (found < 0)

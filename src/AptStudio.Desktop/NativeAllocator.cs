@@ -5,10 +5,6 @@ using System.Runtime.InteropServices;
 
 namespace AptStudio.Desktop;
 
-/// <summary>
-/// Allocation seam for the unmanaged header and sample blocks. Tests use it
-/// to prove that the managed free path runs exactly once per allocation.
-/// </summary>
 internal interface INativeAllocator
 {
     IntPtr Alloc(int bytes);

@@ -16,11 +16,8 @@ public sealed record AssetArchive(
 
 public sealed record AssetClassCount(ulong Hash, string Name, int Count);
 
-/// <summary>
-/// Published scan results. The scanner transfers its completed lists; callers
-/// that supply collections get a detached snapshot. <see cref="FileCount"/>
-/// includes enumerated archives that failed to open.
-/// </summary>
+// Published scan results; supplied collections are copied to a detached snapshot.
+// FileCount includes enumerated archives that failed to open.
 public sealed class AssetCatalog
 {
     private const int CancellationRowChunk = 4096;
@@ -126,9 +123,7 @@ public sealed class AssetCatalog
             if (common is null
                 && string.Equals(file, commonPath, StringComparison.Ordinal))
             {
-                // COMMON was already classified as optional/unavailable. Opening
-                // it again would duplicate the diagnostic or turn an optional
-                // body into a generic archive read failure.
+                // COMMON was already classified as optional/unavailable; do not reopen it.
                 continue;
             }
 
@@ -140,8 +135,6 @@ public sealed class AssetCatalog
                     file, commonPath, StringComparison.Ordinal);
                 if (isCommon)
                 {
-                    // Reuse the one COMMON handle opened before the loop for both
-                    // the map and every body read.
                     localBody = common;
                 }
                 else
@@ -155,9 +148,7 @@ public sealed class AssetCatalog
                 string bodyPath = external ? commonPath : file;
                 FileStream? bodyStream = external ? common : localBody;
 
-                // One capture per physical body stream. COMMON keeps the revision
-                // captured before the loop even when the local COMMON rows are
-                // visited, so external aliases and local rows agree.
+                // One capture per body stream: COMMON uses the revision captured before the loop.
                 SourceRevision? bodyRevision = external || isCommon
                     ? commonRevision
                     : CaptureRevision(localBody!, file);
@@ -174,17 +165,14 @@ public sealed class AssetCatalog
 
                 if (bodyStream is not null && bodyRevision is { } captured)
                 {
-                    // The map and rows were read from this same opened handle.
-                    // If the path's length or timestamp moved during the pass,
-                    // the published revision no longer describes one stable
-                    // source. Reject the affected evidence rather than pairing
-                    // old labels with changed bytes.
+                    // The rows came from this handle; a changed path means the revision no longer
+                    // describes one stable source.
                     bool changed = !SourceRevision.TryCapture(
                             bodyStream, bodyPath, out SourceRevision observed)
                         || observed != captured;
                     string staleMessage =
                         $"{Path.GetFileName(bodyPath)} changed while cataloging; "
-                        + "body evidence was rejected.";
+                        + "its rows were marked unavailable.";
                     if (changed && staleBodies.TryAdd(bodyPath, staleMessage))
                     {
                         failures.Add(new CatalogFailure(bodyPath, staleMessage)
@@ -212,8 +200,6 @@ public sealed class AssetCatalog
                     {
                         if ((index & (CancellationRowChunk - 1)) == 0)
                         {
-                            // Deterministic test boundary for cancellation inside
-                            // one large archive; production passes null.
                             rowChunkEntering?.Invoke(index);
                             cancellationToken.ThrowIfCancellationRequested();
                         }
@@ -223,10 +209,8 @@ public sealed class AssetCatalog
                         string? bodyError = null;
                         string rowSource =
                             $"{Path.GetFileName(file)} {label} {index} name 0x{row.NameHash:X16}";
-                        // Validate every row against the body stream opened for
-                        // this catalog pass, not the length DpcArchive.Open saw
-                        // earlier. A local archive truncated after enumeration
-                        // must not remain nominally available.
+                        // Validate against the stream opened for this pass, not the
+                        // length DpcArchive.Open saw.
                         bodyError = bodyStream is null
                             ? $"{rowSource}: {commonError ?? "COMMON.DPC was not found."}"
                             : ValidateBodyRow(bodyStream, row, bodyPath, rowSource);
@@ -288,12 +272,7 @@ public sealed class AssetCatalog
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        List<AssetClassCount> classes = classCounts
-            .Select(pair => new AssetClassCount(pair.Key, AssetClass.Name(pair.Key), pair.Value))
-            .OrderByDescending(item => item.Count)
-            .ThenBy(item => item.Name, StringComparer.Ordinal)
-            .ToList();
-
+        IReadOnlyList<AssetClassCount> classes = BuildClasses(classCounts);
         cancellationToken.ThrowIfCancellationRequested();
         return new AssetCatalog(
             PublishedList<AssetArchive>.Take(archives),
@@ -359,10 +338,14 @@ public sealed class AssetCatalog
             counts[hash] = counts.GetValueOrDefault(hash) + 1;
         }
 
-        return PublishedList<AssetClassCount>.Take(counts
+        return BuildClasses(counts);
+    }
+
+    private static IReadOnlyList<AssetClassCount> BuildClasses(
+        IEnumerable<KeyValuePair<ulong, int>> counts) =>
+        PublishedList<AssetClassCount>.Take(counts
             .Select(pair => new AssetClassCount(pair.Key, AssetClass.Name(pair.Key), pair.Value))
             .OrderByDescending(item => item.Count)
             .ThenBy(item => item.Name, StringComparer.Ordinal)
             .ToArray());
-    }
 }

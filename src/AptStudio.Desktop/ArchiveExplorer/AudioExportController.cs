@@ -94,6 +94,7 @@ internal sealed class AudioExportController : ExportCommandController
                     () => AudioConversion.ToOgg(entry, Lifetime), Lifetime);
                 if (!IsSameSession(session, CurrentSession))
                 {
+                    ReportStatus(SessionChangedMessage);
                     return;
                 }
 

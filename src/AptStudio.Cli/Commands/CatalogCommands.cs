@@ -15,7 +15,7 @@ internal static class CatalogCommands
     internal static int Assets(CliContext context, string gameRoot)
     {
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.ExpectedIo(1, () =>
+        return CliErrors.ExpectedIo(() =>
         {
             Stopwatch watch = Stopwatch.StartNew();
             AssetCatalog catalog = AssetCatalog.Load(profile);
@@ -48,7 +48,7 @@ internal static class CatalogCommands
     internal static int SkeletonBindings(CliContext context, string gameRoot)
     {
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.ExpectedIo(1, () =>
+        return CliErrors.ExpectedIo(() =>
         {
             Stopwatch watch = Stopwatch.StartNew();
             AssetCatalog assets = AssetCatalog.Load(profile);
@@ -90,7 +90,7 @@ internal static class CatalogCommands
     internal static int Links(CliContext context, string gameRoot)
     {
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.Expected(1, () =>
+        return CliErrors.Expected(() =>
         {
             Stopwatch watch = Stopwatch.StartNew();
             AssetCatalog assets = AssetCatalog.Load(profile);

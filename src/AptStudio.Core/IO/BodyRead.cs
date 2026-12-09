@@ -5,15 +5,8 @@ using K4os.Compression.LZ4;
 
 namespace AptStudio.Core.IO;
 
-/// <summary>
-/// Shared read protocol for resource bodies. Callers validate the row or
-/// object extent and the format-specific header/frame identity first.
-/// <see cref="ReadExactlyAt"/> validates the physical extent and seekability
-/// before allocating, then seeks and reads the full count;
-/// <see cref="ReadLz4Frame"/> decodes the block after an 8-byte frame whose
-/// sizes the caller already matched and applies the measured transient cap.
-/// Neither helper disposes the stream.
-/// </summary>
+// Validates the physical extent and leaves the stream open; row extent and
+// format checks belong to the caller.
 internal static class BodyRead
 {
     public static byte[] ReadExactlyAt(
@@ -29,10 +22,6 @@ internal static class BodyRead
         return buffer;
     }
 
-    /// <summary>
-    /// Fills an existing buffer from one validated physical extent without
-    /// allocating the extent. Used by bounded streaming comparisons.
-    /// </summary>
     public static void ReadExactlyAt(
         Stream stream,
         long offset,
@@ -65,8 +54,7 @@ internal static class BodyRead
                 $"{source}: stream is not seekable; cannot read {count} bytes at {offset}.");
         }
 
-        // Validate the physical extent before allocating. Subtraction avoids the
-        // offset + count overflow that a hostile header can otherwise trigger.
+        // Subtract to avoid overflow in offset + count.
         long length = stream.Length;
         if (offset > length || count > length - offset)
         {
@@ -90,8 +78,8 @@ internal static class BodyRead
             int n = stream.Read(target[read..]);
             if (n == 0)
             {
-                // The length check above can still lose a race with a concurrent
-                // truncation, so keep the short-read diagnostic.
+                // A concurrent truncation can still lose the length check, so the
+                // short-read diagnostic stays.
                 throw new InvalidDataException($"{source}: short read at {offset}.");
             }
 

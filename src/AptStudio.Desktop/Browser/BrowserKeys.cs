@@ -32,13 +32,6 @@ internal static class BrowserKeys
             entry.Hit.TotalSize,
             revision: null);
 
-    public static string? HashText(object? tag) => tag switch
-    {
-        AssetEntry entry => $"0x{entry.NameHash:X16}",
-        SkeletonEntry entry => $"0x{entry.NameHash:X16}",
-        _ => null,
-    };
-
     private static string Entry(AssetEntry entry)
     {
         if (AssetOccurrenceKey.TryCreate(entry, out AssetOccurrenceKey key, out _))

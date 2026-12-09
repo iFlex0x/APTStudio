@@ -23,40 +23,6 @@ internal static class ExportFailure
             reason;
     }
 
-    public static string DescribeBatch(
-        string folder,
-        int total,
-        int exported,
-        int unsupported,
-        int failed,
-        BatchExportFailure? first)
-    {
-        ArgumentNullException.ThrowIfNull(folder);
-        BatchExportFailure failure = first
-            ?? throw new ArgumentNullException(nameof(first));
-
-        int missing = unsupported + failed;
-        string head = missing == 1
-            ? $"1 of {total:N0} textures was not written."
-            : $"{missing:N0} of {total:N0} textures were not written.";
-        return $"{head}{NewLine}{NewLine}" +
-            $"Folder: {folder}{NewLine}" +
-            $"Exported: {exported:N0}{NewLine}" +
-            $"Unsupported: {unsupported:N0}{NewLine}" +
-            $"Failed: {failed:N0}{NewLine}{NewLine}" +
-            $"First failure: {failure.FileName}{NewLine}" +
-            $"{failure.Path}{NewLine}{NewLine}" +
-            failure.Reason;
-    }
-
-    public static string DescribeFolder(string folder, string reason)
-    {
-        ArgumentNullException.ThrowIfNull(reason);
-        return $"The selected textures were not written.{NewLine}{NewLine}" +
-            $"Folder: {Target(folder)}{NewLine}{NewLine}" +
-            reason;
-    }
-
     private static string Target(string? path) =>
         string.IsNullOrWhiteSpace(path) ? "(no file selected)" : path;
 

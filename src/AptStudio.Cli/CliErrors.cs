@@ -7,7 +7,7 @@ namespace AptStudio.Cli;
 
 internal static class CliErrors
 {
-    internal static int Expected(int exitCode, Func<int> body)
+    internal static int Expected(Func<int> body)
     {
         try
         {
@@ -20,12 +20,11 @@ internal static class CliErrors
         catch (Exception ex) when (ex is InvalidDataException or IOException
             or UnauthorizedAccessException)
         {
-            throw new CliCommandException(exitCode, ex.Message);
+            throw new CliCommandException(1, ex.Message);
         }
     }
 
-    // Let malformed cache data surface as an unexpected error in these listings.
-    internal static int ExpectedIo(int exitCode, Func<int> body)
+    internal static int ExpectedIo(Func<int> body)
     {
         try
         {
@@ -37,7 +36,7 @@ internal static class CliErrors
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new CliCommandException(exitCode, ex.Message);
+            throw new CliCommandException(1, ex.Message);
         }
     }
 }

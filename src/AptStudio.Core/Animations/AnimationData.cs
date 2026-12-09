@@ -13,13 +13,8 @@ public enum AnimationEncoding
 
 public sealed record AnimationBone(ulong NameHash, uint BitOffset, uint BitLength);
 
-/// <summary>
-/// Counted packed subrecord: node table, float pool and stored u64 word array.
-/// <see cref="WordOffset"/> is the byte immediately after the stored word count
-/// and is bit zero of the shared packed buffer. <see cref="WordCount"/> is the
-/// serialized qword count; it is authoritative even when the logical
-/// <see cref="AnimationData.PackedBits"/> ends on a qword boundary.
-/// </summary>
+// WordOffset is the byte after the stored word count and is bit zero of the packed
+// buffer; WordCount is the serialized qword count, even when PackedBits ends on a boundary.
 public sealed record AnimationPackedLayout(
     int NodeTableOffset,
     int NodeCount,
@@ -32,42 +27,6 @@ public sealed record AnimationPackedLayout(
     public long LogicalWordBits => (long)WordCount * 64;
 }
 
-/// <summary>
-/// Machine-readable evidence for a scanned bone or frame table. The structural
-/// checks are derived from the body bytes, but no discovery is byte-verified
-/// format truth: the table location, selection rule and format role are
-/// heuristics. <see cref="IsInferred"/> is true for every selected table.
-/// </summary>
-/// <param name="Found">
-/// True when a candidate was selected. False when none passed the checks, or
-/// when bone discovery stopped before the window was fully examined.
-/// </param>
-/// <param name="ScanExhausted">
-/// True when a work or candidate cap stopped discovery before the whole window
-/// was examined. Bone exhaustion is fail-closed and publishes no table. A frame
-/// table can be found and still be marked exhausted; that first match is
-/// provisional because later candidates were not inspected.
-/// </param>
-/// <param name="CandidateCount">
-/// Number of fully validated candidates considered. For bones it is every
-/// candidate that passed all byte-level record checks; for frames it is every
-/// candidate that matched the inferred duration rule.
-/// </param>
-/// <param name="Ambiguous">
-/// True when more than one counted layout joins (the largest join is retained
-/// as table evidence but no verified <see cref="AnimationData.PackedLayout"/> is
-/// published), or when no layout joins and more than one fully valid bone
-/// candidate ties on the largest record count (the earliest is kept), or when
-/// more than one frame candidate matched the inferred duration rule (the first
-/// is kept).
-/// </param>
-/// <param name="SelectedOffset">
-/// Byte offset of the selected candidate, or null when nothing was selected.
-/// </param>
-/// <param name="SelectedCount">
-/// Record count of the selected bone candidate, or entry count of the selected
-/// frame candidate; null when nothing was selected.
-/// </param>
 public readonly record struct AnimationTableDiscovery(
     bool Found,
     bool ScanExhausted,
@@ -76,22 +35,12 @@ public readonly record struct AnimationTableDiscovery(
     int? SelectedOffset,
     int? SelectedCount)
 {
-    /// <summary>No table was discovered and the scan was not exhausted.</summary>
     public static AnimationTableDiscovery None => default;
 
-    /// <summary>
-    /// True when a table was selected. The structural checks are byte-derived,
-    /// but the location and selection rule remain inferred, so a selected table
-    /// is never byte-verified format truth.
-    /// </summary>
     public bool IsInferred => Found;
 }
 
-/// <summary>
-/// Parsed animation metadata. Frame-table discovery is inferred, not a proven
-/// format table; <paramref name="FrameTerminators"/> counts entries equal to
-/// the maximum frame and is not a verified track or key count.
-/// </summary>
+// FrameTerminators counts frame entries equal to the maximum frame, not a track count.
 public sealed record AnimationData(
     AnimationHead Head,
     AnimationEncoding Encoding,
@@ -107,9 +56,6 @@ public sealed record AnimationData(
 {
     public const int FooterSize = 14;
 
-    // 64 full 4096-record tables. The parser's own candidate cap is 4096
-    // records, so this bounds the record pass far above a legitimate table
-    // while removing the unbounded inner-work amplification.
     private const int MaxBoneRecordInspections = 262_144;
 
     public int BaseBones => Bones.Count(bone => bone.BitLength == BaseBlockBits);
@@ -118,45 +64,10 @@ public sealed record AnimationData(
 
     public const uint BaseBlockBits = 142;
 
-    /// <summary>
-    /// Discovery evidence for the packed bone table.
-    /// <see cref="AnimationTableDiscovery.None"/> means no table was selected
-    /// and the scan was not exhausted: discovery was either not attempted for
-    /// this encoding, or it was attempted and found no candidate without
-    /// exhausting the record budget. An attempted scan that exhausts is not
-    /// <see cref="AnimationTableDiscovery.None"/>; it reports
-    /// <see cref="AnimationTableDiscovery.ScanExhausted"/> true with
-    /// <see cref="AnimationTableDiscovery.Found"/> false and a null selection,
-    /// because bone exhaustion is fail-closed. This additive init property
-    /// keeps the positional constructor and <c>with</c> expressions working,
-    /// and caller-constructed data defaults to
-    /// <see cref="AnimationTableDiscovery.None"/>. It participates in record
-    /// equality and <c>ToString</c>; no current consumer compares or prints
-    /// whole <see cref="AnimationData"/> instances.
-    /// </summary>
     public AnimationTableDiscovery BoneTable { get; init; } = AnimationTableDiscovery.None;
 
-    /// <summary>
-    /// Discovery evidence for the frame table.
-    /// <see cref="AnimationTableDiscovery.None"/> means no table was selected
-    /// and the scan was not exhausted: discovery was either not attempted for
-    /// this encoding, or it was attempted and found no matching candidate
-    /// without exhausting the candidate cap. An attempted scan that exhausts is
-    /// not <see cref="AnimationTableDiscovery.None"/>; it reports
-    /// <see cref="AnimationTableDiscovery.ScanExhausted"/> true, and may retain
-    /// a provisional first match. This additive init property participates in
-    /// record equality and <c>ToString</c>; no current consumer compares or
-    /// prints whole <see cref="AnimationData"/> instances.
-    /// </summary>
     public AnimationTableDiscovery FrameTable { get; init; } = AnimationTableDiscovery.None;
 
-    /// <summary>
-    /// Exact counted packed subrecord when the node table, float pool and word
-    /// array join end-to-end and exactly one candidate joins. Null means the
-    /// body uses the legacy inferred layout, has no packed payload, or has
-    /// multiple ambiguous joins. Ambiguity remains visible on
-    /// <see cref="BoneTable"/>.
-    /// </summary>
     public AnimationPackedLayout? PackedLayout { get; init; }
 
     public bool HasVerifiedPackedLayout => PackedLayout is not null;
@@ -206,17 +117,10 @@ public sealed record AnimationData(
         IReadOnlyList<AnimationBone> bones;
         if (packedBits > 0)
         {
-            // The semantic array extents are node table, float pool, stored word
-            // array, footer; a candidate is accepted only when all four join with
-            // no bytes unaccounted for. A larger structurally valid table can be
-            // a prefix decoy, so every candidate found within the record budget is
-            // tested, largest first. The sum of candidate record counts is bounded
-            // by the same MaxBoneRecordInspections budget used by the scan.
             BoneScan scan = ScanBones(body, footer, packedBits);
             if (scan.Exhausted)
             {
-                // Bone exhaustion is fail-closed. A narrower legacy scan must not
-                // republish a table and erase the evidence that discovery stopped.
+                // Bone exhaustion is fail-closed; no narrower scan may republish a table.
                 bones = Array.Empty<AnimationBone>();
                 boneTable = ExhaustedDiscovery(scan.ValidCandidates);
             }
@@ -263,20 +167,13 @@ public sealed record AnimationData(
                     }
                     else
                     {
-                        // Multiple exact joins cannot corroborate one counted
-                        // layout. Keep the selected table and the ambiguity
-                        // evidence, but publish no packed layout so verified
-                        // clip authority cannot be claimed from it.
+                        // Multiple exact joins do not identify one layout, so none is published.
                         packedLayout = null;
                     }
                 }
                 else
                 {
-                    // Legacy bodies with a different prefix or unmeasured arrays
-                    // keep the previously shipped inferred stream origin. They are
-                    // not reported as verified and the clip reader marks them
-                    // experimental. The narrower scan preserves the old fallback
-                    // boundary, including its fail-closed exhaustion result.
+                    // No exact join: fall back to the inferred stream origin and legacy table scan.
                     BoneScan fallback = ScanBones(
                         body, stream >= 0 ? stream : footer, packedBits);
                     if (fallback.Exhausted)
@@ -491,9 +388,6 @@ public sealed record AnimationData(
             candidates.Add(new BoneCandidate(at, (int)count));
         }
 
-        // A partially scanned window must not publish a table selected without
-        // seeing later candidates. The caller stops on this result; it never
-        // runs the legacy fallback after exhaustion.
         return new BoneScan(candidates, validCandidates, exhausted);
     }
 
@@ -604,8 +498,6 @@ public sealed record AnimationData(
                 continue;
             }
 
-            // Counting entries equal to the maximum frame is a byte observation.
-            // It does not establish the number of tracks or keys.
             int maxEntries = 0;
             for (int i = 0; i < count; i++)
             {

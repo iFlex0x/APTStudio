@@ -6,16 +6,10 @@ using AptStudio.Core.Games;
 namespace AptStudio.Desktop.Browser;
 
 // Audio conversion is already off the UI thread; this keeps the destination
-// revalidation and atomic commit on a worker too. Cancellation is cooperative:
-// a token cancelled after AtomicFile grants the move can still publish the
-// complete file, but no success status is reported after the form is gone.
+// revalidation and atomic commit on a worker too. A token cancelled after
+// AtomicFile grants the move can still publish the complete file.
 internal static class AudioExportJob
 {
-    /// <summary>
-    /// Audio export does not read the session after conversion, but the same one-way commit
-    /// authority as texture export keeps a reload from disposing the session while the file is
-    /// being published. The permit is acquired immediately before the atomic move.
-    /// </summary>
     public static Task RunAuthorizedAsync(
         OutputDestination destination,
         byte[] oggBytes,
@@ -48,7 +42,7 @@ internal static class AudioExportJob
             {
                 if (!session.TryBeginCommit(out GameSessionCommit? commit))
                 {
-                    throw new IOException(TextureExportMessages.ClosedSession);
+                    throw new IOException(BrowserMessages.SessionClosed);
                 }
 
                 return commit;
@@ -59,7 +53,7 @@ internal static class AudioExportJob
     {
         if (session.IsDisposed)
         {
-            throw new IOException(TextureExportMessages.ClosedSession);
+            throw new IOException(BrowserMessages.SessionClosed);
         }
     }
 }

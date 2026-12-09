@@ -3,13 +3,7 @@
 
 namespace AptStudio.Desktop.Browser;
 
-/// <summary>
-/// Bounded FIFO record of consecutive thumbnail failures per key. A key is suppressed only after
-/// <c>suppressionThreshold</c> consecutive failures, so one transient decode failure leaves the
-/// thumbnail eligible for the next visible pass. A success removes the count, Reset/catalogue reload
-/// clears the set, and evicting the oldest distinct key removes its count as well. Callers serialize
-/// access under the owning cache's lock.
-/// </summary>
+// Suppresses a key only after the configured number of consecutive failures.
 internal sealed class ThumbnailFailureSet<TKey>
     where TKey : notnull
 {

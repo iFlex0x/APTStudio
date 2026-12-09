@@ -7,11 +7,8 @@ using NVorbis;
 
 namespace AptStudio.Desktop;
 
-/// <summary>
-/// Plays an Ogg stream through winmm. Two rotating buffers keep conversion
-/// and device writes independent; native memory is only released after the
-/// driver confirms that it no longer owns a buffer.
-/// </summary>
+// Two rotating buffers decouple conversion from device writes; native memory is freed
+// only after the driver releases the buffer.
 internal sealed class AudioPlayer : IDisposable
 {
     private const int BufferFrames = 4096;
@@ -48,12 +45,6 @@ internal sealed class AudioPlayer : IDisposable
     {
     }
 
-    // Test hooks run synchronously on the caller thread; production passes null.
-    // BeforeOpen and BeforeCommit may cancel startup through the public API.
-    // BeforeCreateThread throws to exercise worker-construction cleanup. AfterStart
-    // runs after the worker is committed and before Play returns. BeforeStopJoin runs
-    // on the stopping thread immediately before the bounded join. A hook must not
-    // call back into the player while waiting.
     internal AudioPlayer(
         IWaveOutDevice device,
         INativeAllocator allocator,
@@ -238,8 +229,8 @@ internal sealed class AudioPlayer : IDisposable
         ArgumentNullException.ThrowIfNull(ogg);
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        // Play never cancels another caller's startup; the _starting guard below
-        // refuses the duplicate instead.
+        // Play never cancels another caller's startup; the _starting guard refuses
+        // the duplicate instead.
         StopOutcome outcome = StopCore(cancelStartup: false);
         if (outcome is StopOutcome.CleanupPending or StopOutcome.Faulted)
         {
@@ -323,11 +314,9 @@ internal sealed class AudioPlayer : IDisposable
             Size = 0,
         };
 
-        // Test-only injection point, immediately before the pre-Open checkpoint.
         _hooks?.BeforeOpen?.Invoke();
 
-        // Checkpoint before Open: only the slots and reader exist, so release
-        // them directly without touching the device.
+        // Only the slots and reader exist here; release them without touching the device.
         try
         {
             ThrowIfStartupCancelled();
@@ -372,9 +361,8 @@ internal sealed class AudioPlayer : IDisposable
         Thread thread;
         try
         {
-            // Open succeeded, so every remaining checkpoint, including worker
-            // construction, releases through the startup-failure path that
-            // resets, unprepares and closes the handle.
+            // After Open, every remaining checkpoint, including worker construction,
+            // releases through the startup-failure path that resets and closes the handle.
             ThrowIfStartupCancelled();
             for (int i = 0; i < slots.Count; i++)
             {
@@ -419,7 +407,6 @@ internal sealed class AudioPlayer : IDisposable
             throw;
         }
 
-        // Test-only injection point, immediately before the commit lock.
         _hooks?.BeforeCommit?.Invoke();
 
         Exception? startError = null;
@@ -478,13 +465,11 @@ internal sealed class AudioPlayer : IDisposable
                 $"Audio playback was cancelled before the worker started.{detail}");
         }
 
-        // Test-only timing point after the worker is committed but before Play
-        // returns to the UI caller. Production passes null.
         _hooks?.AfterStart?.Invoke();
     }
 
-    // Only called on the caller-owned startup path; a committed session is
-    // released by its worker and never observes this flag.
+    // Only called on the caller-owned startup path; a committed session is released
+    // by its worker.
     private void ThrowIfStartupCancelled()
     {
         lock (_sync)
@@ -521,8 +506,8 @@ internal sealed class AudioPlayer : IDisposable
 
                 if (cancelStartup)
                 {
-                    // The startup caller still owns every native resource; it
-                    // observes this flag at its next checkpoint and releases.
+                    // The startup caller owns every native resource and releases them
+                    // when it observes this flag at its next checkpoint.
                     _startupCancelled = true;
                 }
 
@@ -541,7 +526,7 @@ internal sealed class AudioPlayer : IDisposable
         session.RequestStop();
         if (alreadyWaited)
         {
-            // One bounded wait per session. Later Stop/Dispose calls report the
+            // One bounded wait per session; later Stop/Dispose calls report the
             // still-tracked session immediately instead of re-entering shutdown.
             return StopOutcome.CleanupPending;
         }
@@ -554,7 +539,6 @@ internal sealed class AudioPlayer : IDisposable
             return StopOutcome.CleanupPending;
         }
 
-        // Test-only injection point, immediately before the bounded join.
         _hooks?.BeforeStopJoin?.Invoke();
 
         if (!thread.Join(_stopJoinTimeoutMilliseconds))
@@ -584,8 +568,8 @@ internal sealed class AudioPlayer : IDisposable
             _disposed = true;
         }
 
-        // Bounded and idempotent: a worker that still owns native cleanup keeps
-        // that ownership; Dispose never resets, frees or closes on its behalf.
+        // Bounded and idempotent: a worker that still owns native cleanup keeps that
+        // ownership; Dispose never resets, frees or closes on its behalf.
         Stop();
     }
 
@@ -783,9 +767,8 @@ internal sealed class AudioPlayer : IDisposable
             session.Reader = new VorbisReader(session.Stream, closeOnDispose: false);
         }
 
-        // NVorbis 0.10.5 packet seeking can start on the wrong PCM frame
-        // (including zero) or fail near a trimmed final granule. Advance the
-        // streaming decoder instead, with no retained PCM and bounded reads.
+        // NVorbis packet seeking can start on the wrong PCM frame; advance the
+        // streaming decoder instead, with bounded reads and no retained PCM.
         long remaining = frame - session.Reader.SamplePosition;
         while (remaining > 0)
         {
@@ -910,7 +893,7 @@ internal sealed class AudioPlayer : IDisposable
                 : $"sessions {oldestGeneration}-{newestGeneration}";
         }
 
-        string noun = count == 1 ? "diagnostic was" : "diagnostics were";
+        string noun = count == 1 ? "message was" : "messages were";
         return $"{count} earlier audio {noun} suppressed ({identity}).";
     }
 
@@ -971,7 +954,7 @@ internal sealed class AudioPlayer : IDisposable
         }
     }
 
-    // Every startup failure releases the same resources in the same order. The caller
+    // Every startup failure releases the same resources in the same order; the caller
     // decides how to surface the report, so the primary exception remains the one thrown.
     private void ReleaseStartupResources(
         List<BufferSlot>? slots,
@@ -1076,8 +1059,8 @@ internal sealed class AudioPlayer : IDisposable
 
     internal readonly record struct AudioDiagnostic(long Generation, string Message);
 
-    // OwnershipResult is the first nonzero MMRESULT (unprepare or close) that
-    // left native ownership unresolved, or 0 when an exception did.
+    // OwnershipResult is the first nonzero MMRESULT (unprepare or close) that left
+    // native ownership unresolved, or 0 when an exception did.
     internal readonly record struct PlaybackReleaseResult(
         IReadOnlyList<string> Errors,
         bool OwnershipUnresolved,
@@ -1198,11 +1181,6 @@ internal sealed class AudioPlayer : IDisposable
         }
     }
 
-    /// <summary>
-    /// Owns one waveOut handle and serializes every native operation on it.
-    /// Releasing is a single transaction: reset, unprepare what the driver
-    /// confirms is free, then close.
-    /// </summary>
     internal sealed class PlaybackDevice
     {
         private readonly IWaveOutDevice _device;
@@ -1242,8 +1220,8 @@ internal sealed class AudioPlayer : IDisposable
         {
             lock (_gate)
             {
-                // Stop marks the device before resetting, so a write that
-                // arrives after the reset cannot enqueue a new buffer.
+                // Stop marks the device before resetting, so a write that arrives
+                // after the reset cannot enqueue a new buffer.
                 if (_closeIssued || _stopRequested)
                 {
                     result = WaveOutResult.NoError;
@@ -1275,7 +1253,7 @@ internal sealed class AudioPlayer : IDisposable
         }
 
         // Transport runs on the same thread as the queue and release. A successful
-        // reset returns all submitted buffers without freeing their prepared headers.
+        // reset returns submitted buffers without freeing their prepared headers.
         public void ResetQueue()
         {
             int result = _device.Reset(_handle);
@@ -1367,7 +1345,7 @@ internal sealed class AudioPlayer : IDisposable
                                 else
                                 {
                                     // A nonzero result, including WAVERR_STILLPLAYING (33),
-                                    // leaves ownership with the driver. Retain both blocks.
+                                    // leaves ownership with the driver; retain both blocks.
                                     errors.Add(
                                         $"Audio buffer {i + 1} unprepare failed (MMRESULT {unprepare}); "
                                         + "its memory is retained because the driver may still own it.");
@@ -1391,9 +1369,9 @@ internal sealed class AudioPlayer : IDisposable
                         int close = _device.Close(_handle);
                         if (close != WaveOutResult.NoError)
                         {
-                            // waveOutClose leaves the handle indeterminate on failure
-                            // and no owner remains to retry it. Abandoning the handle
-                            // is a deliberate, reported leak, never a reuse.
+                            // waveOutClose leaves the handle indeterminate on failure and
+                            // no owner remains to retry it. Abandoning the handle is a
+                            // deliberate, reported leak, never a reuse.
                             errors.Add(
                                 $"Audio device close failed (MMRESULT {close}); device handle abandoned.");
                             if (!ownershipUnresolved)
@@ -1407,8 +1385,8 @@ internal sealed class AudioPlayer : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    // An exception after a real unprepare/close failure must not
-                    // replace the recorded MMRESULT with a generic reason.
+                    // An exception after a real unprepare/close failure must not replace
+                    // the recorded MMRESULT with a generic reason.
                     errors.Add($"Audio device cleanup failed; native handle may remain: {ex.Message}");
                     ownershipUnresolved = true;
                 }

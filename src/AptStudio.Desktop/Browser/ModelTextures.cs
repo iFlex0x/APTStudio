@@ -44,6 +44,12 @@ internal sealed record ModelSurfaceTextures(
 {
     public IReadOnlyList<string> Diagnostics { get; init; } = Array.Empty<string>();
 
+    public IReadOnlyList<int> HiddenDraws { get; init; } = Array.Empty<int>();
+
+    public IReadOnlyList<int> NeutralDraws { get; init; } = Array.Empty<int>();
+
+    public IReadOnlyList<int> AuxiliaryDraws { get; init; } = Array.Empty<int>();
+
     public ModelDependencyResolution? Evidence { get; init; }
 }
 
@@ -59,22 +65,21 @@ internal sealed class ModelTextures
 {
     private const int PreviewDimension = 512;
 
-    // A measured 74-part skin uses about 25 distinct 512 mips. The 32 MiB cap
-    // covers that scale; each retained image uses at most 1 MiB after downscaling.
-    private const long ResidentLimit = 32L * 1024 * 1024;
+    internal const long ResidentLimit = 32L * 1024 * 1024;
 
     // Largest source mip decoded when no stored mip is at or below 512. The
-    // RGBA allocation stays at or below 16 MiB; the retained preview is then
-    // downscaled to PreviewDimension.
+    // RGBA allocation stays at or below 16 MiB; the preview is then downscaled
+    // to PreviewDimension.
     private const long PreviewSourceBytes = 16L * 1024 * 1024;
 
     // LZ4 decoding materializes the full decompressed body plus a stored block.
-    // 16 MiB keeps transient decode memory in the same order as retained images.
+    // 16 MiB keeps transient decode memory in the same range as preview images.
     internal const long DecodeBodyLimit = 16L * 1024 * 1024;
 
     private static long _nextCatalogToken;
     private readonly ModelDependencyResolver _dependencies;
     private readonly long _catalogToken;
+    private readonly long _residentLimit;
     private readonly object _gate = new();
     private string? _cachedKey;
     private ModelTextureSet? _cachedSet;
@@ -83,15 +88,24 @@ internal sealed class ModelTextures
         AssetCatalog assets,
         MaterialCatalog materials,
         BitmapBodyResolver? bitmapBodies = null)
+        : this(assets, materials, ResidentLimit, bitmapBodies)
+    {
+    }
+
+    internal ModelTextures(
+        AssetCatalog assets,
+        MaterialCatalog materials,
+        long residentLimit,
+        BitmapBodyResolver? bitmapBodies = null)
     {
         ArgumentNullException.ThrowIfNull(assets);
         ArgumentNullException.ThrowIfNull(materials);
+        ArgumentOutOfRangeException.ThrowIfNegative(residentLimit);
         _catalogToken = Interlocked.Increment(ref _nextCatalogToken);
+        _residentLimit = residentLimit;
         _dependencies = new ModelDependencyResolver(
             materials.Entries, assets.Entries, bitmapBodies);
     }
-
-    internal long CatalogToken => _catalogToken;
 
     internal static int ChooseMipForTest(BitmapHead head) => ChooseMip(head);
 
@@ -141,21 +155,9 @@ internal sealed class ModelTextures
         return result;
     }
 
-    // A game reload constructs a new resolver, or calls Clear on this one.
-    // The catalog token keeps cached images from crossing that boundary.
-    public void Clear()
-    {
-        lock (_gate)
-        {
-            _cachedKey = null;
-            _cachedSet = null;
-        }
-    }
-
-    // Cached pixels may only be served when every bitmap that contributed to
-    // them has a captured revision that still matches. A null revision is
-    // best-effort for a first read but never authorizes reuse; otherwise a
-    // same-path replacement could keep showing the old image.
+    // Cached pixels are served only while every contributing bitmap still matches its captured
+    // revision. A null revision is best-effort for a first read but never authorizes reuse;
+    // otherwise a same-path replacement could keep showing the old image.
     private static bool IsReusable(ModelTextureSet set)
     {
         HashSet<(string Path, long Length, long Ticks)> checkedBodies = new();
@@ -314,9 +316,8 @@ internal sealed class ModelTextures
                 return mip;
             }
 
-            // Some installed textures are a single 1024/2048 mip. Decode the
-            // smallest source that fits the bounded preview allocation and
-            // downscale it instead of reporting a decodable key as unsupported.
+            // A single larger mip is decoded when it fits the bounded preview allocation and
+            // downscaled, instead of reporting a decodable texture as unsupported.
             long bytes = (long)width * height * 4;
             if (bytes <= PreviewSourceBytes && bytes < fallbackBytes)
             {
@@ -330,8 +331,8 @@ internal sealed class ModelTextures
 
     private static ModelDependencyRequest? CreateRequest(ModelSurfaceContext context)
     {
-        // The opened mesh extent and the catalog row must describe one body
-        // before the surface is allowed to select dependencies.
+        // The opened mesh extent and the catalog row must describe one body before the surface
+        // selects dependencies.
         if (context.MeshBodyOffset != context.MeshRow.BodyOffset)
         {
             return null;
@@ -371,10 +372,9 @@ internal sealed class ModelTextures
             skinPart);
     }
 
-    // Resident pixels belong to the physical bitmap body, not to a logical
-    // catalog row. Two archives can reference the same body with different
-    // owning/archive names; sharing must ignore those while still matching the
-    // extent, captured revision and parsed header that describe the bytes.
+    // Resident pixels belong to the physical bitmap body, not to a logical catalog row. Two
+    // archives can reference the same body under different names, so sharing ignores those while
+    // still matching extent, revision and parsed header.
     internal static string BitmapBodyKey(AssetEntry entry)
     {
         string body = BodyKey.TryCreate(
@@ -424,6 +424,9 @@ internal sealed class ModelTextures
             int drawCount = context.Surface.Draws.Count;
             ulong?[] materials = new ulong?[drawCount];
             DecodedTexture?[] textures = new DecodedTexture?[drawCount];
+            List<int> hiddenDraws = new();
+            List<int> neutralDraws = new();
+            List<int> auxiliaryDraws = new();
             ModelDependencyRequest? request = CreateRequest(context);
             if (request is null)
             {
@@ -461,6 +464,15 @@ internal sealed class ModelTextures
                     diagnostics.Add(diagnostic);
                 }
 
+                if (draw.IsTransparentPreview)
+                {
+                    hiddenDraws.Add(draw.DrawIndex);
+                    diagnostics.Add(
+                        $"draw {draw.DrawIndex} material 0x{draw.MaterialName:X16} "
+                        + "is a transparent overlay; omitted from the opaque preview.");
+                    continue;
+                }
+
                 PaintedTexture? painted = draw.Texture.Kind switch
                 {
                     ModelTextureKind.Resolved => Paint(
@@ -474,16 +486,47 @@ internal sealed class ModelTextures
                     continue;
                 }
 
-                textures[draw.DrawIndex] = Reserve(
+                bool neutral = IsNeutralWhite(painted);
+                if (neutral
+                    && context.Skin is not null
+                    && context.Surface.HasAuxiliaryControlPattern)
+                {
+                    hiddenDraws.Add(draw.DrawIndex);
+                    auxiliaryDraws.Add(draw.DrawIndex);
+                    diagnostics.Add(
+                        $"draw {draw.DrawIndex} material 0x{draw.MaterialName:X16} "
+                        + "uses the neutral white bitmap and a control-mask vertex "
+                        + "attribute; auxiliary effect overlay omitted from the "
+                        + "visible-model preview. Include auxiliary overlays for complete geometry.");
+                    continue;
+                }
+
+                DecodedTexture? resident = Reserve(
                     BitmapBodyKey(painted.Source),
                     painted.Image,
                     draw.Texture.Hash ?? painted.Source.NameHash,
                     diagnostics);
+                if (resident is null)
+                {
+                    continue;
+                }
+
+                textures[draw.DrawIndex] = resident;
+                if (neutral)
+                {
+                    neutralDraws.Add(draw.DrawIndex);
+                    diagnostics.Add(
+                        $"draw {draw.DrawIndex} material 0x{draw.MaterialName:X16} "
+                        + "uses the neutral white bitmap; no tint is applied.");
+                }
             }
 
             return new ModelSurfaceTextures(materials, textures)
             {
                 Diagnostics = diagnostics.ToArray(),
+                HiddenDraws = hiddenDraws.ToArray(),
+                NeutralDraws = neutralDraws.ToArray(),
+                AuxiliaryDraws = auxiliaryDraws.ToArray(),
                 Evidence = evidence,
             };
         }
@@ -496,7 +539,7 @@ internal sealed class ModelTextures
             if (entry is null)
             {
                 diagnostics.Add(
-                    $"texture 0x{textureHash ?? 0:X16} has no selected bitmap occurrence.");
+                    $"texture 0x{textureHash ?? 0:X16} has no selected bitmap copy.");
                 return null;
             }
 
@@ -517,8 +560,8 @@ internal sealed class ModelTextures
                         || group.Candidates.Count == 0))
             {
                 diagnostics.Add(
-                    $"texture 0x{hash:X16} has no complete candidate set for preview "
-                    + "equivalence.");
+                    $"texture 0x{hash:X16} has no complete set of matching copies for preview "
+                    + "comparison.");
                 return null;
             }
 
@@ -550,7 +593,7 @@ internal sealed class ModelTextures
                     catch (Exception ex) when (IsDataError(ex))
                     {
                         diagnostics.Add(
-                            $"texture 0x{hash:X16} candidates could not be compared: "
+                            $"texture 0x{hash:X16} matching copies could not be compared: "
                             + ex.Message);
                         return null;
                     }
@@ -615,9 +658,8 @@ internal sealed class ModelTextures
                 return false;
             }
 
-            // This dictionary is a memo for the current ResolveAll operation,
-            // not a published cache. Cross-call reuse is governed by
-            // IsReusable and requires a verified revision.
+            // Memo for the current ResolveAll operation, not a published cache. Cross-call reuse
+            // requires current revisions.
             string key = BitmapBodyKey(entry);
             if (_resident.TryGetValue(key, out DecodedTexture? cached))
             {
@@ -668,10 +710,10 @@ internal sealed class ModelTextures
             }
 
             long bytes = image.Rgba.LongLength;
-            if (_residentBytes + bytes > ResidentLimit)
+            if (_residentBytes + bytes > _owner._residentLimit)
             {
                 diagnostics.Add(
-                    $"texture 0x{hash:X16} exceeds the {ResidentLimit / (1024 * 1024)} MiB "
+                    $"texture 0x{hash:X16} exceeds the {_owner._residentLimit / (1024 * 1024)} MiB "
                     + "residency budget.");
                 return null;
             }
@@ -680,6 +722,25 @@ internal sealed class ModelTextures
             _residentBytes += bytes;
             _decodedTextures++;
             return image;
+        }
+
+        private static bool IsNeutralWhite(PaintedTexture painted) =>
+            painted.Source.Bitmap is { } head
+            && TextureDecoder.IsNeutralBitmapCandidate(head)
+            && IsOpaqueWhite(painted.Image.Rgba);
+
+        private static bool IsOpaqueWhite(byte[] rgba)
+        {
+            for (int at = 0; at < rgba.Length; at += 4)
+            {
+                if (rgba[at] != 255 || rgba[at + 1] != 255
+                    || rgba[at + 2] != 255 || rgba[at + 3] != 255)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private static string Describe(AssetEntry entry) =>

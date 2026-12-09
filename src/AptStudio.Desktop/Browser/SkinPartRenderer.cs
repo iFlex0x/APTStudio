@@ -192,6 +192,11 @@ internal static class SkinPartRenderer
                         SurfaceTriangle texture = textures is null
                             ? SurfaceTriangle.Shaded
                             : textures.Triangle(triangle / 3, i0, i1, i2, inverseW);
+                        if (texture.IsHidden)
+                        {
+                            continue;
+                        }
+
                         Rasterize(
                             (sx[i0], sy[i0], sz[i0]),
                             (sx[i1], sy[i1], sz[i1]),
@@ -204,6 +209,11 @@ internal static class SkinPartRenderer
                             selectedMask,
                             w,
                             h);
+                        continue;
+                    }
+
+                    if (textures?.IsHidden(triangle / 3) == true)
+                    {
                         continue;
                     }
 

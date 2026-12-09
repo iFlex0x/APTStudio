@@ -3,12 +3,9 @@
 
 namespace AptStudio.Core.IO;
 
-/// <summary>
-/// Validates the sizes in an LZ4 object's 8-byte frame before a decoder
-/// allocates the output buffer. The expansion limit follows from the block
-/// format: a match-length extension byte can account for at most 255 output
-/// bytes, so an n-byte block cannot expand beyond 255 * n + 64 bytes.
-/// </summary>
+// An LZ4 match-length extension byte adds at most 255 output bytes, so an
+// n-byte block cannot expand beyond 255 * n + 64 bytes. The sizes are checked
+// before a decoder allocates the output buffer.
 internal static class Lz4Block
 {
     private const int FramePrefixSize = 8;

@@ -110,6 +110,7 @@ internal sealed class PoseScene
         MeshGeometry? Geometry(ulong hash) => Projection(hash).Geometry;
         int? Verts(ulong hash) => Geometry(hash)?.Positions.Length;
 
+        ModelSource.RequireCurrent(skinRow);
         SkinData skin;
         using (FileStream stream = new(
             skinRow.BodyArchivePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
@@ -119,16 +120,15 @@ internal sealed class PoseScene
                 meshShape: hash => Projection(hash).Surface?.SkinShape);
         }
 
+        ModelSource.RequireCurrent(skinRow);
         SkinDeformer deformer = SkinDeformer.Create(skin, skeleton, Geometry);
         return new PoseScene(
             deformer, skeleton, deformer.Deform(null), diagnostics.ToArray());
     }
 
-    // A selected catalog row is exact occurrence authority and is used as-is.
-    // A hash-only request is logical resolution: it groups physical bodies and
-    // refuses ambiguity instead of choosing one. The installed corpus has
-    // thousands of shared animation hashes whose bodies differ, so collapsing
-    // that distinction would silently change which bytes play.
+    // A selected catalog row is an exact occurrence and is used as-is. A hash-only request
+    // groups physical bodies and refuses ambiguity instead of choosing one, because shared
+    // animation hashes can have different bodies.
     internal static AssetEntry ResolveAnimation(
         IReadOnlyList<AssetEntry> assets,
         AssetEntry? selected,
@@ -206,23 +206,6 @@ internal sealed class PoseScene
         return Binding;
     }
 
-    public MeshGeometry Deform(int frame)
-    {
-        if (Binding is null)
-        {
-            return BindPose;
-        }
-
-        int clamped = Math.Clamp(frame, 0, Binding.FrameCount - 1);
-        _sampleTracks ??= new Quaternion?[Binding.BoneCount];
-        Binding.SampleTracksInto(_sampleTracks, clamped);
-        return Deformer.DeformAbsoluteTracks(_sampleTracks);
-    }
-
-    /// <summary>
-    /// Deforms one frame into a reusable buffer. The returned positions change
-    /// on the next call, so callers must apply them before advancing again.
-    /// </summary>
     public SkinPoseBuffer DeformPose(int frame)
     {
         if (Binding is null)

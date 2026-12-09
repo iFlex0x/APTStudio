@@ -3,10 +3,6 @@
 
 namespace AptStudio.Desktop.Browser;
 
-/// <summary>
-/// Shared selection comparison for batch export authority. The exact entries and their
-/// multiplicity must both remain the same; reordering is harmless, replacement is not.
-/// </summary>
 internal static class ExportSelection
 {
     internal static bool SameMultiset<T>(IReadOnlyList<T> expected, IEnumerable<T> current)

@@ -10,10 +10,6 @@ internal readonly record struct TextureFacetSize(int Width, int Height, int Coun
 
 internal readonly record struct TextureFacetMip(int MipCount, int Count);
 
-/// <summary>
-/// Immutable texture-filter facets for one archive scope. The menu renders
-/// these groups instead of rescanning the catalogue on every open.
-/// </summary>
 internal sealed record TextureFacets(
     int Count,
     IReadOnlyList<TextureCodec> Codecs,

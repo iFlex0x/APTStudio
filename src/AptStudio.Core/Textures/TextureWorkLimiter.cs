@@ -3,21 +3,11 @@
 
 namespace AptStudio.Core.Textures;
 
-/// <summary>
-/// Process-wide admission limit for texture decode/render operations. The limit is deliberately
-/// small and holds the permit for the whole transient operation, not only the decoder call, so a
-/// released permit cannot overlap a later image-sized allocation that is still being materialized.
-/// Producers are already bounded: one inspector decode, one thumbnail worker, one model-texture
-/// build, one single export and a sequential batch. The limiter therefore bounds cross-producer
-/// overlap without owning result lifetimes or pooling buffers.
-/// </summary>
+// Bounds overlapping image allocations; hold a permit through rendering or encoding.
 public sealed class TextureWorkLimiter : IDisposable
 {
-    /// <summary>
-    /// Measured 8192 texture operations peak near 1 GiB working set each. Two permits allow one
-    /// preview and one export while preventing the four-way overlap that measured near 3.9 GiB.
-    /// This is a resource policy, not a hard process-memory cap.
-    /// </summary>
+    // Two permits allow one preview and one export. This is a resource policy,
+    // not a hard process-memory cap.
     public const int DefaultLimit = 2;
 
     private static readonly TextureWorkLimiter SharedLimiter = new(DefaultLimit);
@@ -40,11 +30,7 @@ public sealed class TextureWorkLimiter : IDisposable
 
     public int WaitingCount => Volatile.Read(ref _waiting);
 
-    /// <summary>
-    /// Acquires one permit. Cancellation while queued throws without consuming or leaking a permit.
-    /// Callers must not nest acquisitions and must hold the lease until every transient allocation
-    /// for the operation has been materialized.
-    /// </summary>
+    // Acquisitions must not be nested; a canceled wait does not consume a permit.
     public Lease Acquire(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -61,10 +47,7 @@ public sealed class TextureWorkLimiter : IDisposable
         return new Lease(_gate);
     }
 
-    /// <summary>
-    /// Disposes a test-owned limiter. The process singleton cannot be disposed through this
-    /// method; callers must release every lease first on an owned instance.
-    /// </summary>
+    // Release all leases before disposing an owned limiter; the singleton lives for the process.
     public void Dispose()
     {
         if (ReferenceEquals(this, SharedLimiter))

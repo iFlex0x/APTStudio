@@ -10,15 +10,6 @@ namespace AptStudio.Core.Textures;
 
 internal sealed record BitmapBodyContent(BitmapHead Head, byte[] Body);
 
-/// <summary>
-/// Resolves one bitmap name hash to a physical body. Raw-identical copies are
-/// equivalent without decoding; differing copies are equivalent when the
-/// decoded stored mip chain and every semantic header field match. Decoding
-/// the block codec is unnecessary because the stored chain is the exact input
-/// to it. Candidates are read and discarded one comparison at a time, so the
-/// working set is bounded by the two bodies being compared rather than by the
-/// number of physical copies.
-/// </summary>
 public sealed class BitmapBodyResolver
 {
     private readonly BodyOccurrenceIndex _index;
@@ -33,33 +24,18 @@ public sealed class BitmapBodyResolver
             entries.Where(entry => entry.ClassHash == AssetClass.Bitmap));
     }
 
-    public static BitmapBodyResolver Empty { get; } = new(Array.Empty<AssetEntry>());
-
-    public int Count => _index.Count;
-
-    public IReadOnlyList<BodyOccurrence> Find(ulong nameHash) =>
-        _index.Find(AssetClass.Bitmap, nameHash);
-
     public BodyOccurrenceResolution Resolve(
         ulong nameHash,
         CancellationToken cancellationToken = default) =>
         Resolve(nameHash, preferredArchives: null, cancellationToken);
 
-    /// <summary>
-    /// Resolves one hash inside the union of the supplied context archives,
-    /// then applies the same physical-body equivalence rule. The archives are
-    /// a context selector, not proof by themselves: every body in the selected
-    /// context still has to agree. A hash with no context copy falls back to
-    /// all catalog occurrences. Returned occurrences always cover the full
-    /// catalog so callers can show every candidate; only the accepted set is
-    /// context-scoped.
-    /// </summary>
     public BodyOccurrenceResolution Resolve(
         ulong nameHash,
         IReadOnlyList<string>? preferredArchives,
         CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<BodyOccurrence> occurrences = Find(nameHash);
+        IReadOnlyList<BodyOccurrence> occurrences =
+            _index.Find(AssetClass.Bitmap, nameHash);
         IReadOnlyList<BodyOccurrence> selected =
             SelectArchiveContext(occurrences, preferredArchives);
         string context = ContextKey(selected, occurrences);
@@ -84,9 +60,6 @@ public sealed class BitmapBodyResolver
             });
     }
 
-    // A physical body can have several catalog rows. Prefer a row whose
-    // catalog scan retained the parsed header so a duplicate alias without a
-    // head cannot make an otherwise decodable body look unreadable.
     private static BodyOccurrenceResolution PreferParsedHead(
         BodyOccurrenceResolution resolution)
     {
@@ -151,9 +124,8 @@ public sealed class BitmapBodyResolver
             return true;
         }
 
-        // The sequential resolver probes the candidate immediately before this
-        // comparison, so the cache holds the primary and current body. Any
-        // other pair is read on demand; no body is retained per occurrence.
+        // The cache holds the primary and the current candidate only; other
+        // pairs are read on demand.
         BitmapBodyContent leftContent = content.Get(left, cancellationToken);
         BitmapBodyContent rightContent = content.Get(right, cancellationToken);
         return HeadEquivalent(leftContent.Head, rightContent.Head)
@@ -181,9 +153,6 @@ public sealed class BitmapBodyResolver
     {
         try
         {
-            // The previous candidate has already been compared by the
-            // sequential resolver; release it before reading the next one so
-            // the peak is the primary plus the candidate under probe.
             content.BeginProbe();
             content.Add(entry, ReadContent(entry, cancellationToken));
             return null;
@@ -195,10 +164,7 @@ public sealed class BitmapBodyResolver
         }
     }
 
-    // At most the first decodable body and the candidate currently being
-    // compared are retained. The sequential resolver invokes comparison before
-    // probing the next candidate, so this two-slot cache removes the repeated
-    // primary decode without reintroducing per-occurrence retention.
+    // Two-slot cache: the first decodable body plus the candidate under comparison.
     private sealed class ContentCache
     {
         private AssetEntry? _primaryEntry;
@@ -265,8 +231,8 @@ public sealed class BitmapBodyResolver
         if (head.BodySize > ResourceLimits.TextureBodyBytes)
         {
             throw new InvalidDataException(
-                $"{source}: texture body {head.BodySize} exceeds the measured "
-                + $"{ResourceLimits.TextureBodyBytes}-byte cap.");
+                $"{source}: texture body {head.BodySize} exceeds the "
+                + $"{ResourceLimits.TextureBodyBytes}-byte limit.");
         }
 
         long payloadSize = head.Storage == BitmapStorage.Raw

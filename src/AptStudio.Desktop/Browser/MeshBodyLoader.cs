@@ -39,13 +39,6 @@ internal static class MeshBodyLoader
         return surface;
     }
 
-    /// <summary>
-    /// Projects the complete indexed surface for a thumbnail. A multi-index-set
-    /// mesh is represented by every measured set, not by the single-set
-    /// <see cref="Read"/> contract. Surface-only failures on a single-set mesh
-    /// retain the indexed geometry; a split mesh whose stored selectors do not
-    /// corroborate the streams remains a typed unsupported read.
-    /// </summary>
     public static MeshGeometry ReadThumbnailGeometry(
         AssetEntry entry,
         CancellationToken cancellationToken = default) =>

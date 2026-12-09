@@ -9,9 +9,9 @@ Wwise packed Vorbis WEM files are converted with
 [Ww2Ogg.Core](https://github.com/coconutbird/ww2ogg-core) 1.0.0, a .NET port of
 [ww2ogg](https://github.com/hcs64/ww2ogg) by Adam Gashlin (hcs), which includes
 helpers derived from the Xiph.org Foundation's Tremor implementation.
-`Ww2Ogg.Core.dll` embeds the standard and aoTuV 6.03 packed codebook files
-distributed with [ww2ogg 0.24](https://www.hcs64.com/files/ww2ogg024.zip).
-Include the notice below when redistributing that assembly. The
+`Ww2Ogg.Core.dll` embeds packed Vorbis codebook data; the package documents
+the aoTuV 6.03 codebook. Include the notice below when redistributing that
+assembly. The
 [upstream license](https://github.com/coconutbird/ww2ogg-core/blob/7634f09b42dd03ef4e41106da698574c2889f12b/LICENSE)
 at the package revision follows.
 
@@ -49,10 +49,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | Component | Use | Copyright and source |
 |---|---|---|
 | [BCnEncoder.Net](https://github.com/Nominom/BCnEncoder.NET) 2.3.0 | BC texture decoding; APTStudio uses the MIT option | Copyright 2020 Nomi Lakkala ([LICENSE-MIT](https://github.com/Nominom/BCnEncoder.NET/blob/74eda8a330759d81e6307f19aefc547e40687825/LICENSE-MIT)) |
-| [CommunityToolkit.HighPerformance](https://github.com/CommunityToolkit/dotnet) 8.4.0 | Dependency of BCnEncoder.Net | (c) .NET Foundation and Contributors. All rights reserved. (package `License.md` and `.nuspec`) |
+| [CommunityToolkit.HighPerformance](https://github.com/CommunityToolkit/dotnet) 8.4.0 | Dependency of BCnEncoder.Net | Copyright (c) .NET Foundation and Contributors. All rights reserved. (package `License.md` and `.nuspec`) |
 | [K4os.Compression.LZ4](https://github.com/MiloszKrajewski/K4os.Compression.LZ4) 1.3.8 | LZ4 decompression | Copyright (c) 2017 Milosz Krajewski ([LICENSE](https://github.com/MiloszKrajewski/K4os.Compression.LZ4/blob/f5a25b7d72e2e41550fe20662597169ff11c3b60/LICENSE)) |
 | [NVorbis](https://github.com/NVorbis/NVorbis) 0.10.5 | Ogg Vorbis decoding in Desktop; also a Ww2Ogg.Core dependency | Copyright (c) 2020 Andrew Ward (package `LICENSE`) |
-| [bff](docs/references.md#dpc-container-comparison) | DPC format reference only; no bff code included or adapted | Copyright (c) 2023 widberg ([LICENSE](https://github.com/widberg/bff/blob/27d1a4e4521365b5ff2f62ed0eb8c2ecbeb57f63/LICENSE)) |
+| [bff](docs/references.md#dpc-container) | DPC format reference only. No bff source code is included or adapted. | Copyright (c) 2023 widberg ([LICENSE](https://github.com/widberg/bff/blob/27d1a4e4521365b5ff2f62ed0eb8c2ecbeb57f63/LICENSE)) |
 
 Retain `License.md` and `ThirdPartyNotices.txt` from the
 CommunityToolkit.HighPerformance package when redistributing the assembly.

@@ -28,7 +28,7 @@ public sealed record SkinHead(
     {
         3 => 3,
         11 => 11,
-        _ => throw new InvalidDataException($"skin version {Version} is not measured."),
+        _ => throw new InvalidDataException($"unsupported skin version {Version}."),
     };
 
     public long PayloadOffset => HeaderSize + (long)LinkSize + ExtraSize;
@@ -53,14 +53,14 @@ public sealed record SkinHead(
         if (version is not (3 or 11))
         {
             throw new InvalidDataException(
-                $"{source}: skin version {version} is not measured.");
+                $"{source}: unsupported skin version {version}.");
         }
 
         SkinStorage storage = (SkinStorage)header[0x32];
         if (storage != SkinStorage.Lz4)
         {
             throw new InvalidDataException(
-                $"{source}: skin storage {storage} is not measured.");
+                $"{source}: unsupported skin storage {storage}.");
         }
 
         return new SkinHead(

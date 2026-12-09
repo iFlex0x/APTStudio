@@ -5,16 +5,13 @@ using BCnEncoder.Shared;
 
 namespace AptStudio.Core.Textures;
 
-/// <summary>
-/// Decoded mip pixels owned by the caller. The decoder's ColorRgba32 buffer stays private so
-/// preview and export callers can copy one row at a time into their destination without allocating
-/// a second image-sized RGBA array. The container owns only a managed array and needs no disposal.
-/// </summary>
 public sealed class DecodedTexturePixels
 {
     private readonly ColorRgba32[] _pixels;
+    private readonly ushort[]? _gray16;
 
-    internal DecodedTexturePixels(int mip, int width, int height, ColorRgba32[] pixels)
+    internal DecodedTexturePixels(
+        int mip, int width, int height, ColorRgba32[] pixels, ushort[]? gray16 = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(mip);
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
@@ -25,10 +22,60 @@ public sealed class DecodedTexturePixels
             throw new ArgumentException("Pixel count does not match the dimensions.", nameof(pixels));
         }
 
+        if (gray16 is not null && gray16.LongLength != (long)width * height)
+        {
+            throw new ArgumentException("Gray16 count does not match the dimensions.", nameof(gray16));
+        }
+
         Mip = mip;
         Width = width;
         Height = height;
         _pixels = pixels;
+        _gray16 = gray16;
+    }
+
+    public bool HasGray16 => _gray16 is not null;
+
+    public static DecodedTexturePixels FromGray16(
+        int mip, int width, int height, ReadOnlySpan<ushort> gray16)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(mip);
+        ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
+        if (gray16.Length != (long)width * height)
+        {
+            throw new ArgumentException("Gray16 length does not match the dimensions.", nameof(gray16));
+        }
+
+        ColorRgba32[] pixels = new ColorRgba32[(long)width * height];
+        ushort[] values = new ushort[pixels.Length];
+        for (int index = 0; index < pixels.Length; index++)
+        {
+            ushort value = gray16[index];
+            byte luminance = (byte)(((long)value * 255 + 32767) / 65535);
+            pixels[index] = new ColorRgba32(luminance, luminance, luminance, 255);
+            values[index] = value;
+        }
+
+        return new DecodedTexturePixels(mip, width, height, pixels, values);
+    }
+
+    public byte[] ToGray16BigEndian()
+    {
+        if (_gray16 is null)
+        {
+            throw new InvalidOperationException("The decoded image has no 16-bit samples.");
+        }
+
+        byte[] bytes = new byte[_gray16.Length * 2];
+        for (int index = 0; index < _gray16.Length; index++)
+        {
+            ushort value = _gray16[index];
+            bytes[index * 2] = (byte)(value >> 8);
+            bytes[index * 2 + 1] = (byte)value;
+        }
+
+        return bytes;
     }
 
     public int Mip { get; }
@@ -37,10 +84,6 @@ public sealed class DecodedTexturePixels
 
     public int Height { get; }
 
-    /// <summary>
-    /// Creates a container from existing RGBA bytes. This is a copying factory for callers outside
-    /// the decoder; the decode path uses the zero-copy internal constructor.
-    /// </summary>
     public static DecodedTexturePixels FromRgba(
         int mip, int width, int height, ReadOnlySpan<byte> rgba)
     {
@@ -62,7 +105,6 @@ public sealed class DecodedTexturePixels
         return new DecodedTexturePixels(mip, width, height, pixels);
     }
 
-    /// <summary>Copies one row in RGBA order, the PNG channel order.</summary>
     public void CopyRow(int row, Span<byte> destination)
     {
         if ((uint)row >= (uint)Height)
@@ -88,12 +130,33 @@ public sealed class DecodedTexturePixels
         }
     }
 
-    /// <summary>
-    /// Converts to caller-owned RGBA, box-downscaling only when a dimension is
-    /// above <paramref name="maxDimension"/>. The scaled path writes directly
-    /// from the decoder buffer, so a large preview does not allocate a second
-    /// full-size RGBA image before shrinking it.
-    /// </summary>
+    // Opaque and uniformly white; used to identify the 0x06 neutral placeholder.
+    public bool IsOpaqueWhite()
+    {
+        foreach (ColorRgba32 pixel in _pixels)
+        {
+            if (pixel.r != 255 || pixel.g != 255 || pixel.b != 255 || pixel.a != 255)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public bool IsOpaque()
+    {
+        foreach (ColorRgba32 pixel in _pixels)
+        {
+            if (pixel.a != 255)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public DecodedTexture ToRgba(int maxDimension)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxDimension, 1);
@@ -154,7 +217,6 @@ public sealed class DecodedTexturePixels
         return new DecodedTexture(Mip, targetWidth, targetHeight, rgba);
     }
 
-    /// <summary>Copies one row in BGRA order, the Format32bppArgb memory order GDI+ expects.</summary>
     public void CopyRowBgra(int row, Span<byte> destination)
     {
         if ((uint)row >= (uint)Height)

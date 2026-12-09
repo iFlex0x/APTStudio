@@ -11,7 +11,7 @@ internal static class PoseWindow
     internal static void Open(
         ExplorerAppearance appearance,
         Form? owner,
-        ResearchAssets assets,
+        ExplorerAssets assets,
         AssetEntry skin,
         ulong skeletonRoot)
     {

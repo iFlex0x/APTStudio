@@ -100,7 +100,6 @@ internal static class TextureExportCommand
 
         if (selected is null)
         {
-            // A resolved body can still have an unsupported bitmap layout.
             ReportUndecodableTexture(context, representative);
             return 2;
         }

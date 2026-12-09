@@ -15,42 +15,25 @@ public static class TextureDecoder
     private const int MaxDimension = 8192;
     private const int MaxMipCount = 32;
 
-    // BC6H decodes through a full-precision staging buffer. The 16 MiB bound
-    // matches the model preview source allocation and keeps the temporary at
-    // the same order as the retained 8-bit result; a larger source is decoded
-    // in block-row strips rather than changing the 8192 dimension cap.
+    // BC6H staging is capped at 16 MiB; larger mips decode in block-row strips.
     internal const long MaxHdrStagingBytes = 16L * 1024 * 1024;
 
     public static bool CanDecodeMip0(TextureEntry texture) =>
         CanDecodeMip0(texture.Head);
 
-    /// <summary>
-    /// Header-level decode eligibility. BC1/BC3/BC4/BC5/BC6H/BC7 and R16 are
-    /// verified codecs; key 0x06 is only a neutral candidate here and still
-    /// requires the all-FF payload check in <see cref="DecodeMipPixels"/>.
-    /// </summary>
     public static bool CanDecodeMip0(BitmapHead head) =>
         head.Kind == BitmapKind.Flat
         && head.Surfaces == 1
         && head.MipCount is >= 1 and <= MaxMipCount
-        && head.Width <= MaxDimension
-        && head.Height <= MaxDimension
+        && head.Width is > 0 and <= MaxDimension
+        && head.Height is > 0 and <= MaxDimension
         && (IsDecodedCodec(head.Format.Codec)
             || IsNeutralBitmapCandidate(head));
 
-    /// <summary>
-    /// True only for codecs whose stored channels are established as color.
-    /// BC4/BC5 auxiliary data, BC6H HDR data and R16 scalar data stay
-    /// previewable but must not be used as a model's base color.
-    /// </summary>
     public static bool CanUseAsBaseColor(BitmapHead head) =>
         head.Format.Codec is TextureCodec.Bc1 or TextureCodec.Bc3 or TextureCodec.Bc7
         || IsNeutralBitmapCandidate(head);
 
-    /// <summary>
-    /// Explains why a decodable bitmap is still not a base-color source, or
-    /// returns null when it may be treated as color.
-    /// </summary>
     public static string? BaseColorLimitation(BitmapHead head) =>
         CanUseAsBaseColor(head)
             ? null
@@ -68,20 +51,11 @@ public static class TextureDecoder
             or TextureCodec.Bc5 or TextureCodec.Bc6H or TextureCodec.Bc7
             or TextureCodec.R16Unorm;
 
-    /// <summary>
-    /// True for format 0x06, whose measured diffuse use is an opaque white
-    /// 4x4 bitmap. The payload is checked for the all-FF pattern at decode
-    /// time; other 0x06 content is a linear image with no established channel
-    /// order and remains unsupported.
-    /// </summary>
+    // Format 0x06 is supported only as the all-FF neutral bitmap; other 0x06
+    // content has no established channel order and is unsupported.
     public static bool IsNeutralBitmapCandidate(BitmapHead head) =>
         head.Format.Key == 0x06 && head.Format.Family == TextureFamily.Linear4;
 
-    /// <summary>
-    /// Explains why a bitmap cannot produce a color preview, or returns null
-    /// when the decoder accepts it. The text distinguishes layout, metadata and
-    /// verified-codec limits from a merely unsupported format key.
-    /// </summary>
     public static string? PreviewLimitation(BitmapHead head)
     {
         ArgumentNullException.ThrowIfNull(head);
@@ -102,7 +76,7 @@ public static class TextureDecoder
 
         if (head.Width > MaxDimension || head.Height > MaxDimension)
         {
-            return $"{head.Width}x{head.Height} exceeds the measured {MaxDimension} cap";
+            return $"{head.Width}x{head.Height} exceeds the {MaxDimension} limit";
         }
 
         if (IsDecodedCodec(head.Format.Codec) || IsNeutralBitmapCandidate(head))
@@ -112,22 +86,16 @@ public static class TextureDecoder
 
         return head.Format.Key switch
         {
-            0x11 => "format 0x11 is linear8 with unestablished channel encoding",
-            0x15 => "format 0x15 is linear4 with unestablished channel encoding",
-            0x19 => "format 0x19 is linear16 with unestablished channel encoding",
-            _ => $"format 0x{head.Format.Key:X2} ({head.Format.Family}) is not a verified codec",
+            0x11 => "format 0x11 is linear8 with no supported channel encoding",
+            0x15 => "format 0x15 is linear4 with no supported channel encoding",
+            0x19 => "format 0x19 is linear16 with no supported channel encoding",
+            _ => $"format 0x{head.Format.Key:X2} ({head.Format.Family}) is not a supported codec",
         };
     }
 
     public static DecodedTexture DecodeMip0(Stream stream, TextureEntry texture) =>
         DecodeMip(stream, texture, 0);
 
-    /// <summary>
-    /// Decodes one mip and returns a bounded RGBA preview. When the selected
-    /// mip is larger than <paramref name="maxDimension"/>, downscaling reads the
-    /// decoder buffer directly instead of allocating a full-size RGBA copy
-    /// first.
-    /// </summary>
     public static DecodedTexture DecodeMipPreview(
         Stream stream,
         TextureEntry texture,
@@ -148,14 +116,23 @@ public static class TextureDecoder
         return new DecodedTexture(decoded.Mip, decoded.Width, decoded.Height, rgba);
     }
 
-    public static DecodedTexturePixels DecodeMip0Pixels(Stream stream, TextureEntry texture) =>
+    internal static DecodedTexturePixels DecodeMip0Pixels(Stream stream, TextureEntry texture) =>
         DecodeMipPixels(stream, texture, 0);
 
+    internal static DecodedTexturePixels DecodeMip0Pixels(
+        Stream stream, TextureEntry texture, CancellationToken cancellationToken) =>
+        DecodeMipPixels(stream, texture, 0, cancellationToken);
+
     public static DecodedTexturePixels DecodeMipPixels(
-        Stream stream, TextureEntry texture, int mip)
+        Stream stream, TextureEntry texture, int mip) =>
+        DecodeMipPixels(stream, texture, mip, default);
+
+    private static DecodedTexturePixels DecodeMipPixels(
+        Stream stream, TextureEntry texture, int mip, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(texture);
+        cancellationToken.ThrowIfCancellationRequested();
         BitmapHead head = texture.Head;
         if (head.Kind == BitmapKind.Volume)
         {
@@ -174,11 +151,16 @@ public static class TextureDecoder
         }
 
         // A directly constructed header can bypass BitmapHead.Parse's mip cap.
-        // Reject it before the mip-offset loop can run pathological work.
         if (head.MipCount is < 1 or > MaxMipCount)
         {
             throw new InvalidDataException(
                 $"{Source(texture)}: mip count {head.MipCount} is outside 1 to {MaxMipCount}.");
+        }
+
+        if (head.Width < 1 || head.Height < 1)
+        {
+            throw new InvalidDataException(
+                $"{Source(texture)}: {head.Width}x{head.Height} has a non-positive dimension.");
         }
 
         CompressionFormat? format = head.Format.Codec switch
@@ -194,11 +176,11 @@ public static class TextureDecoder
                 $"{Source(texture)}: codec 0x{head.Format.Key:X2} is not decoded."),
         };
 
-        // Largest verified decoded block texture in 1.3.0.0 is 8192x8192; keep the RGBA allocation bounded.
+        // 8192 is the largest supported block texture; bounds the RGBA allocation.
         if (head.Width > MaxDimension || head.Height > MaxDimension)
         {
             throw new NotSupportedException(
-                $"{Source(texture)}: {head.Width}x{head.Height} exceeds the measured {MaxDimension} cap.");
+                $"{Source(texture)}: {head.Width}x{head.Height} exceeds the {MaxDimension} limit.");
         }
 
         if (mip < 0 || mip >= head.MipCount)
@@ -210,13 +192,12 @@ public static class TextureDecoder
         if (head.BodySize > ResourceLimits.TextureBodyBytes)
         {
             throw new InvalidDataException(
-                $"{Source(texture)}: texture body {head.BodySize} exceeds the measured "
-                + $"{ResourceLimits.TextureBodyBytes}-byte cap.");
+                $"{Source(texture)}: texture body {head.BodySize} exceeds the "
+                + $"{ResourceLimits.TextureBodyBytes}-byte limit.");
         }
 
         // A directly constructed header can bypass BitmapHead.Parse's
-        // stored + 4 == body relationship, so the body cap alone does not bound
-        // this field for every accepted input.
+        // stored + 4 == body relationship.
         if (head.StoredSize > int.MaxValue)
         {
             throw new InvalidDataException(
@@ -245,13 +226,11 @@ public static class TextureDecoder
         if (head.Storage == BitmapStorage.Raw)
         {
             data = BodyRead.ReadExactlyAt(
-                stream, texture.PayloadOffset + mipOffset, mipBytes, Source(texture));
+                stream, texture.PayloadOffset + mipOffset, mipBytes, Source(texture), cancellationToken);
         }
         else
         {
-            byte[] body = ReadChain(stream, texture);
-            // Mip 0 already occupies the whole decoded chain. Pass it to the
-            // decoder directly instead of duplicating the largest slice.
+            byte[] body = ReadChain(stream, texture, cancellationToken);
             data = mipOffset == 0 && body.Length == mipBytes
                 ? body
                 : body.AsSpan((int)mipOffset, mipBytes).ToArray();
@@ -269,16 +248,16 @@ public static class TextureDecoder
 
         if (format is null)
         {
-            // Format 0x06 is only verified as the neutral white diffuse. A
-            // nonuniform 0x06 image is a linear layout whose channel order is
-            // not established, so it must stay unsupported rather than being
-            // painted with a guessed channel order.
-            foreach (byte value in data)
+            // 0x06 is supported only as neutral white; a nonuniform image has no
+            // established channel order.
+            const int chunkSize = 1024 * 1024;
+            for (int offset = 0; offset < data.Length; offset += chunkSize)
             {
-                if (value != 0xFF)
+                cancellationToken.ThrowIfCancellationRequested();
+                if (data.AsSpan(offset, Math.Min(chunkSize, data.Length - offset)).ContainsAnyExcept(byte.MaxValue))
                 {
                     throw new NotSupportedException(
-                        $"{Source(texture)}: format 0x06 payload is not the verified all-FF neutral pattern.");
+                        $"{Source(texture)}: format 0x06 payload is not the all-FF neutral pattern.");
                 }
             }
 
@@ -287,13 +266,12 @@ public static class TextureDecoder
             return new DecodedTexturePixels(mip, mipWidth, mipHeight, white);
         }
 
-        // BC4 is a single channel. The decoder returns it in red, so copy that
-        // value into green and blue for a readable RGB view; the channel
-        // selector still exposes the individual components. BC5 remains a
-        // two-channel R/G image because its signedness and normal encoding are
-        // not established.
-        ColorRgba32[] pixels = new BcDecoder().DecodeRaw(
-            data, mipWidth, mipHeight, format.Value);
+        // BC4 decodes into red; replicate it to green and blue for the RGB preview.
+        BcDecoder decoder = new();
+        ColorRgba32[] pixels = cancellationToken.CanBeCanceled
+            ? decoder.DecodeRawAsync(data.AsMemory(), format.Value, mipWidth, mipHeight, cancellationToken)
+                .GetAwaiter().GetResult()
+            : decoder.DecodeRaw(data, mipWidth, mipHeight, format.Value);
         if (head.Format.Codec == TextureCodec.Bc4)
         {
             for (int index = 0; index < pixels.Length; index++)
@@ -307,13 +285,8 @@ public static class TextureDecoder
         return new DecodedTexturePixels(mip, mipWidth, mipHeight, pixels);
     }
 
-    // BC6H stores linear HDR values. PNG and the preview surface are 8-bit, so
-    // the display path applies Reinhard compression and a gamma 2.2
-    // approximation (not the piecewise sRGB transfer curve). This is a display
-    // transform: the decoded output no longer carries the stored HDR values.
-    // Signedness is not established by the corpus evidence; the unsigned
-    // format is assumed and its decoded values are preserved only through this
-    // display transform.
+    // BC6H stores linear HDR; the 8-bit preview applies Reinhard compression and
+    // gamma 2.2. The unsigned format is assumed.
     private static DecodedTexturePixels DecodeBc6H(
         byte[] data,
         int mip,
@@ -378,9 +351,7 @@ public static class TextureDecoder
             255);
     }
 
-    // Format 0x0C is a two-byte single-channel image. Corpus samples decode as
-    // a continuous 16-bit height-like field centred near 0x7FFF, so the unsigned
-    // normalized interpretation is used. Signedness is not otherwise claimed.
+    // Format 0x0C is a two-byte single-channel image, read as unsigned normalized.
     private static DecodedTexturePixels DecodeR16(
         byte[] data,
         int mip,
@@ -394,23 +365,21 @@ public static class TextureDecoder
                 $"mip {mip} needs {count * 2} bytes for {width}x{height} R16, has {data.Length}.");
         }
 
-        ColorRgba32[] pixels = new ColorRgba32[count];
+        ushort[] samples = new ushort[count];
         for (int index = 0; index < count; index++)
         {
-            ushort value = BinaryPrimitives.ReadUInt16LittleEndian(
+            samples[index] = BinaryPrimitives.ReadUInt16LittleEndian(
                 data.AsSpan(index * 2, 2));
-            byte luminance = (byte)(((long)value * 255 + 32767) / 65535);
-            pixels[index] = new ColorRgba32(luminance, luminance, luminance, 255);
         }
 
-        return new DecodedTexturePixels(mip, width, height, pixels);
+        return DecodedTexturePixels.FromGray16(mip, width, height, samples);
     }
 
-    private static byte[] ReadChain(Stream stream, TextureEntry texture)
+    private static byte[] ReadChain(Stream stream, TextureEntry texture, CancellationToken cancellationToken)
     {
         BitmapHead head = texture.Head;
         byte[] frame = BodyRead.ReadExactlyAt(
-            stream, texture.PayloadOffset, 8, Source(texture));
+            stream, texture.PayloadOffset, 8, Source(texture), cancellationToken);
         uint decompressed = BinaryPrimitives.ReadUInt32LittleEndian(frame);
         uint compressed = BinaryPrimitives.ReadUInt32LittleEndian(frame.AsSpan(4));
         if (decompressed != head.BodySize)
@@ -432,15 +401,13 @@ public static class TextureDecoder
         }
 
         byte[] body = BodyRead.ReadLz4Frame(
-            stream, texture.PayloadOffset, decompressed, compressed, Source(texture));
+            stream, texture.PayloadOffset, decompressed, compressed, Source(texture), cancellationToken);
         if (body.Length < head.StoredSize)
         {
             throw new InvalidDataException(
                 $"{Source(texture)}: stored chain {head.StoredSize} exceeds decoded body {body.Length}.");
         }
 
-        // Return the decoded body directly. The caller copies only the selected
-        // mip slice, so the full stored-size chain is not duplicated.
         return body;
     }
 

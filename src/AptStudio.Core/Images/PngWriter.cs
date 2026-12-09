@@ -10,9 +10,8 @@ public static class PngWriter
 {
     private static readonly byte[] Signature = [137, 80, 78, 71, 13, 10, 26, 10];
 
-    // IDAT payloads are bounded so a stream destination never needs the whole
-    // compressed image at once. The zlib stream itself is continuous across
-    // chunks; only the chunk framing and CRC are per chunk.
+    // The zlib stream is continuous across IDAT chunks; only the framing and
+    // CRC are per chunk.
     private const int MaxIdatChunkBytes = 64 * 1024;
 
     private const string CleanupFailureKey = "PngWriterCleanup";
@@ -42,15 +41,68 @@ public static class PngWriter
             throw new ArgumentException("RGBA buffer length does not match the image size.", nameof(rgba));
         }
 
-        WriteCore(output, width, height, rgba, copyRow: null);
+        WriteCore(output, width, height, channels: 4, colorType: 6, bitDepth: 8, rgba, copyRow: null);
+    }
+
+    public static byte[] EncodeGray(ReadOnlySpan<byte> gray, int width, int height)
+    {
+        using var output = new MemoryStream();
+        WriteGray(output, gray, width, height);
+        return output.ToArray();
+    }
+
+    public static void WriteGray(Stream output, ReadOnlySpan<byte> gray, int width, int height)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        if (width <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(width));
+        }
+
+        if (height <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(height));
+        }
+
+        if (gray.Length != (long)width * height)
+        {
+            throw new ArgumentException("Gray buffer length does not match the image size.", nameof(gray));
+        }
+
+        WriteCore(output, width, height, channels: 1, colorType: 0, bitDepth: 8, gray, copyRow: null);
+    }
+
+    // Samples are in PNG's big-endian byte order.
+    public static byte[] EncodeGray16(ReadOnlySpan<byte> gray16, int width, int height)
+    {
+        using var output = new MemoryStream();
+        WriteGray16(output, gray16, width, height);
+        return output.ToArray();
+    }
+
+    public static void WriteGray16(Stream output, ReadOnlySpan<byte> gray16, int width, int height)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        if (width <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(width));
+        }
+
+        if (height <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(height));
+        }
+
+        if (gray16.Length != (long)width * height * 2)
+        {
+            throw new ArgumentException("Gray16 buffer length does not match the image size.", nameof(gray16));
+        }
+
+        WriteCore(output, width, height, channels: 2, colorType: 0, bitDepth: 16, gray16, copyRow: null);
     }
 
     internal delegate void RowWriter(int row, Span<byte> destination);
 
-    /// <summary>
-    /// Streams a PNG from a row callback so the caller never needs a contiguous image-sized RGBA
-    /// buffer. The callback fills exactly <c>width * 4</c> bytes for each row.
-    /// </summary>
     internal static void WriteRgbaRows(Stream output, int width, int height, RowWriter copyRow)
     {
         ArgumentNullException.ThrowIfNull(output);
@@ -65,39 +117,27 @@ public static class PngWriter
             throw new ArgumentOutOfRangeException(nameof(height));
         }
 
-        WriteCore(output, width, height, default, copyRow);
+        WriteCore(output, width, height, channels: 4, colorType: 6, bitDepth: 8, default, copyRow);
     }
 
     private static void WriteCore(
         Stream output,
         int width,
         int height,
-        ReadOnlySpan<byte> rgba,
+        int channels,
+        byte colorType,
+        int bitDepth,
+        ReadOnlySpan<byte> pixels,
         RowWriter? copyRow)
     {
-        if (width <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(width));
-        }
-
-        if (height <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(height));
-        }
-
-        if (copyRow is null && rgba.Length != (long)width * height * 4)
-        {
-            throw new ArgumentException("RGBA buffer length does not match the image size.", nameof(rgba));
-        }
-
-        byte[] row = copyRow is null ? Array.Empty<byte>() : new byte[width * 4];
+        byte[] row = copyRow is null ? Array.Empty<byte>() : new byte[width * channels];
         output.Write(Signature);
 
         Span<byte> header = stackalloc byte[13];
         BinaryPrimitives.WriteInt32BigEndian(header[..4], width);
         BinaryPrimitives.WriteInt32BigEndian(header[4..8], height);
-        header[8] = 8;
-        header[9] = 6;
+        header[8] = (byte)bitDepth;
+        header[9] = colorType;
         header[10] = 0;
         header[11] = 0;
         header[12] = 0;
@@ -108,13 +148,13 @@ public static class PngWriter
         try
         {
             zlib = new ZLibStream(idat, CompressionLevel.Optimal, leaveOpen: true);
-            int stride = width * 4;
+            int stride = width * channels;
             for (int y = 0; y < height; y++)
             {
                 zlib.WriteByte(0);
                 if (copyRow is null)
                 {
-                    zlib.Write(rgba.Slice(y * stride, stride));
+                    zlib.Write(pixels.Slice(y * stride, stride));
                 }
                 else
                 {
@@ -131,8 +171,8 @@ public static class PngWriter
         }
         catch (Exception primary)
         {
-            // Stop the chunk writer before zlib cleanup so a failing destination
-            // cannot receive more bytes after the primary failure.
+            // Stop the chunk writer first so a failing destination receives no
+            // more bytes after the primary failure.
             idat.Abandon();
             if (zlib is not null)
             {
@@ -189,8 +229,6 @@ public static class PngWriter
 
         public override void Flush()
         {
-            // The buffer is bounded and Finish emits the final chunk. The zlib
-            // stream does not call this during normal writes.
         }
 
         public override int Read(byte[] buffer, int offset, int count) =>

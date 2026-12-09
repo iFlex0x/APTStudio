@@ -7,10 +7,6 @@ using AptStudio.Core.Textures;
 
 namespace AptStudio.Desktop.Browser;
 
-/// <summary>
-/// One lazy material catalog per session. Model texture building and material browsing share
-/// the same decode; loading is owner-thread affine and cancellation belongs to the source.
-/// </summary>
 internal sealed class MaterialCatalogSource : IDisposable
 {
     private readonly Func<

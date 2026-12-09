@@ -41,12 +41,7 @@ public enum ModelBitmapGroupKind
     Unavailable,
 }
 
-/// <summary>
-/// The exact mesh body the caller read the surface from. <see cref="BodyOffset"/>
-/// is the opened extent and <see cref="RowBodyOffset"/> is the catalog row it
-/// must match. <see cref="Revision"/> is the captured catalog revision when one
-/// exists; a null revision is unverified, not unchanged.
-/// </summary>
+// BodyOffset is the opened extent and must match RowBodyOffset.
 public sealed record ModelMeshOccurrence(
     ulong NameHash,
     string ArchivePath,
@@ -55,11 +50,6 @@ public sealed record ModelMeshOccurrence(
     long RowBodyOffset,
     SourceRevision? Revision = null);
 
-/// <summary>
-/// The exact skin part that supplied packet order for this mesh. The catalog
-/// archive and actual body archive are both retained, along with the row offset
-/// and captured revision when present.
-/// </summary>
 public sealed record ModelSkinPartOccurrence(
     ulong NameHash,
     string ArchivePath,
@@ -81,11 +71,6 @@ public sealed record ModelDependencyRequest(
     MeshSurface Surface,
     ModelSkinPartOccurrence? SkinPart = null);
 
-/// <summary>
-/// Candidate physical bodies selected for one preferred material context. A
-/// missing or unavailable group blocks preview equivalence; it is never
-/// silently replaced by another archive's body.
-/// </summary>
 public sealed record ModelBitmapCandidateGroup(
     string MaterialArchive,
     ModelBitmapGroupKind Kind,
@@ -96,12 +81,8 @@ public sealed record ModelBitmapCandidateGroup(
     public IReadOnlyList<string> Diagnostics { get; } = PublishedList<string>.Copy(Diagnostics);
 }
 
-/// <summary>
-/// Headless slot-0 bitmap evidence. <see cref="Selected"/> is non-null only when
-/// stored bodies are equivalent. Differing physical bodies stay
-/// <see cref="ModelTextureKind.ConflictingBitmap"/> with no selected body, even
-/// if a renderer later proves preview-only pixel equality.
-/// </summary>
+// Selected requires equivalent stored bodies; equal preview pixels do not resolve
+// ConflictingBitmap.
 public sealed record ModelTextureEvidence(
     ModelTextureKind Kind,
     int? Slot,
@@ -117,15 +98,19 @@ public sealed record ModelTextureEvidence(
 
     public IReadOnlyList<AssetEntry> Candidates =>
         Groups.SelectMany(group => group.Candidates).ToArray();
+
+    // Empty unless Kind is Resolved.
+    public IReadOnlyList<BodyKey> AcceptedBodies { get; init; } = Array.Empty<BodyKey>();
 }
 
-/// <summary>
-/// One draw's material and slot-0 bitmap evidence. <see cref="Material"/> and
-/// <see cref="ModelTextureEvidence.Selected"/> are the selected physical
-/// occurrences; when nothing was selected the candidate groups are the rejected
-/// evidence. <see cref="Inferred"/> marks a multi-draw order established from
-/// exact skin packet evidence instead of the single declared draw name.
-/// </summary>
+public sealed record ModelSlotTexture(
+    int Index,
+    string Binding,
+    ulong Hash,
+    ModelTextureEvidence Texture);
+
+// Inferred means multi-draw ordering came from exact skin packets, not a declared
+// draw name.
 public sealed record ModelDrawDependency(
     int DrawIndex,
     ulong MaterialName,
@@ -140,6 +125,14 @@ public sealed record ModelDrawDependency(
         PublishedList<MaterialEntry>.Copy(MaterialCandidates);
 
     public IReadOnlyList<string> Diagnostics { get; } = PublishedList<string>.Copy(Diagnostics);
+
+    public string? MaterialCode { get; init; }
+
+    // Populated only for all-slot resolution; slot 0 shares Texture.
+    public IReadOnlyList<ModelSlotTexture> Slots { get; init; } = [];
+
+    // The opaque preview hides this draw without removing it from the mesh.
+    public bool IsTransparentPreview { get; init; }
 
     public bool IsResolved =>
         MaterialKind == ModelMaterialKind.Resolved

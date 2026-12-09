@@ -8,8 +8,7 @@ namespace AptStudio.Core.Skeletons;
 
 public static class SkeletonCache
 {
-    // 3: the shared envelope stores the full archive path. Older envelopes are
-    // ignored and replaced in place under the same historical file name.
+    // 3: envelopes store the full archive path; older versions are discarded and replaced.
     private const uint FormatVersion = 3;
     private const int RecordSize = 40;
     private const int CancellationRowChunk = 4096;
@@ -35,8 +34,7 @@ public static class SkeletonCache
             gameRoot);
     }
 
-    // Deterministic seam for the post-scan observation. The hook runs after
-    // SkeletonScanner.Scan and before the post-scan stat. Production passes null.
+    // Hook runs after the scan and before the post-scan stat.
     internal static IReadOnlyList<SkeletonHit> LoadOrScan(
         string archivePath,
         bool rebuild,
@@ -141,7 +139,7 @@ public static class SkeletonCache
         {
             throw new InvalidDataException(
                 $"Skeleton cache write has {hits.Count} rows, above the "
-                + $"{SkeletonScanner.MaxHits}-row scanner policy.");
+                + $"{SkeletonScanner.MaxHits}-row limit.");
         }
 
         byte[] payload = new byte[hits.Count * RecordSize];

@@ -14,8 +14,6 @@ namespace AptStudio.Desktop.Browser;
 
 internal sealed class PoseView : Panel
 {
-    private const string ClosedSessionMessage = "The game session is closed.";
-
     private readonly GameProfile _profile;
     private readonly IReadOnlyList<AssetEntry> _assets;
     private readonly AssetEntry _skin;
@@ -29,8 +27,8 @@ internal sealed class PoseView : Panel
     private readonly Func<AnimationData, byte[], CancellationToken, AnimationClipReadResult>
         _readClip;
     private readonly LoadGeneration _animationGeneration = new();
-    // Serializes the async animation worker. Obsolete waiters exit by cancellation; the
-    // synchronous screenshot path deliberately bypasses it and is authoritative instead.
+    // Serializes the async animation worker; obsolete waiters exit by cancellation. The
+    // synchronous screenshot path deliberately bypasses it.
     // Never disposed: no AvailableWaitHandle is used, and disposing while a canceled waiter
     // is unwinding would turn its expected cancellation into ObjectDisposedException.
     private readonly SemaphoreSlim _animationWorkers = new(1, 1);
@@ -87,15 +85,9 @@ internal sealed class PoseView : Panel
         ulong animationHash = 0,
         AssetEntry? animationEntry = null,
         GameSession? session = null,
-        // Test-only synchronous hook at the start of LoadPose. It cannot supply a pose result
-        // and is null in production.
         Action? beforePoseLoadForTest = null,
-        // Test-only worker-thread hook immediately before the animation body is opened. It must
-        // not touch controls; null in production.
         Action<CancellationToken>? beforeAnimationLoadForTest = null,
-        // Test-only clip reader override. Production uses the token-aware Core reader.
         Func<AnimationData, byte[], CancellationToken, AnimationClipReadResult>? readClipForTest = null,
-        // Test-only monotonic timestamp source for deterministic playback tests.
         Func<long>? clockTimestampForTest = null)
     {
         _clock = new AnimationPlaybackClock(clockTimestampForTest);
@@ -203,7 +195,7 @@ internal sealed class PoseView : Panel
             {
                 if (!session.TryAcquireLease(out acquired))
                 {
-                    LoadError = ClosedSessionMessage;
+                    LoadError = BrowserMessages.SessionClosed;
                     ShowClosedSession();
                     return;
                 }
@@ -322,8 +314,8 @@ internal sealed class PoseView : Panel
 
     private void ShowClosedSession()
     {
-        _view.ShowMessage(ClosedSessionMessage, true);
-        _status.Text = ClosedSessionMessage;
+        _view.ShowMessage(BrowserMessages.SessionClosed, true);
+        _status.Text = BrowserMessages.SessionClosed;
     }
 
     protected override void Dispose(bool disposing)
@@ -590,8 +582,8 @@ internal sealed class PoseView : Panel
             return;
         }
 
-        // Every request is authoritative over the previous one, including a rejected request:
-        // bump the generation and cancel the older load before validating this one.
+        // Every request replaces the previous one, including a rejected request: bump the
+        // generation and cancel the older load before validating this one.
         int generation = _animationGeneration.Begin();
         CancelAnimation();
 
@@ -668,9 +660,9 @@ internal sealed class PoseView : Panel
 
             cancel?.Dispose();
             lease?.Dispose();
-            // A disposed session is closing the form; leaving the button disabled is the
-            // fail-closed convention. The acquisition-refusal path above is different: it
-            // shows the closed-session message immediately and keeps the control usable.
+            // A disposed session is closing the form, so the button stays disabled. The
+            // acquisition-refusal path above reports the closed session immediately and keeps the
+            // control usable.
             if (scheduled && !IsDisposed && _session?.IsDisposed != true
                 && _animationGeneration.IsCurrent(generation))
             {
@@ -905,14 +897,14 @@ internal sealed class PoseView : Panel
 
     internal bool AnimationForShot(ulong hash, int frame)
     {
-        // Standalone screenshot mode passes no session. A session-bound shot fails closed
-        // once the session is disposed instead of reading files for a closed game.
+        // Standalone screenshot mode passes no session. A session-bound shot fails closed once the
+        // session is disposed instead of reading files for a closed game.
         if (IsDisposed || _session?.IsDisposed == true || _skeleton is null || _deformer is null)
         {
             return false;
         }
 
-        // The screenshot path is synchronous and authoritative over a pending async use.
+        // The screenshot path is synchronous and takes precedence over a pending async use.
         _animationGeneration.Begin();
         CancelAnimation();
         _animationUse.Enabled = true;

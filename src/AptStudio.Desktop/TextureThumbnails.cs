@@ -5,11 +5,6 @@ using AptStudio.Core.Textures;
 
 namespace AptStudio.Desktop;
 
-/// <summary>
-/// Shared thumbnail decode policy for the asset table, gallery and thumbnail cache. The mip is
-/// chosen from the largest dimension so wide, short surfaces still decode at a useful level, and
-/// the scaled bitmap always fits the requested box without upscaling beyond one mip step.
-/// </summary>
 internal static class TextureThumbnails
 {
     internal static Bitmap Produce(TextureEntry texture, int width, int height)

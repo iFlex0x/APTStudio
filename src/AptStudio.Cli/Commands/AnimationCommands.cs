@@ -17,7 +17,7 @@ internal static class AnimationCommands
     {
         ulong nameHash = CliHash.Require(hashText);
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.Expected(1, () =>
+        return CliErrors.Expected(() =>
         {
             AssetCatalog assets = AssetCatalog.Load(profile);
             int catalogFailed = CliCatalogFailures.Report(context, assets.Failures);
@@ -91,7 +91,7 @@ internal static class AnimationCommands
         }
 
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.Expected(1, () =>
+        return CliErrors.Expected(() =>
         {
             AssetCatalog assets = AssetCatalog.Load(profile);
             int catalogFailed = CliCatalogFailures.Report(context, assets.Failures);
@@ -142,17 +142,17 @@ internal static class AnimationCommands
             if (clip.IsVerified)
             {
                 context.Output.WriteLine(
-                    "  packed rotation decoded with the counted layout validated in six native 30 Hz controls; this clip was not individually compared. Skeleton rest/application and skinned playback are unverified.");
+                    "  packed rotation decoding is complete for this clip; skeleton rest poses and skinned playback are not supported.");
             }
             else if (clip.IsPartial)
             {
                 context.Output.WriteLine(
-                    "  counted-layout decode applied to present nodes; this clip was not individually compared and one or more nodes were unreadable. Skinned playback is unverified.");
+                    "  packed rotation decoding is partial: one or more nodes were unreadable; skinned playback is not supported.");
             }
             else if (clip.IsExperimental)
             {
                 context.Output.WriteLine(
-                    "  experimental packed rotation: unverified diagnostic output, not supported playback.");
+                    "  packed rotation decoding is experimental; animated deformation is not supported.");
             }
             int shown = 0;
             foreach (AnimationClipBone bone in clip.Bones)
@@ -184,7 +184,7 @@ internal static class AnimationCommands
     internal static int Skeletons(CliContext context, string gameRoot, bool rebuild)
     {
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.ExpectedIo(1, () =>
+        return CliErrors.ExpectedIo(() =>
         {
             Stopwatch watch = Stopwatch.StartNew();
             SkeletonCatalog skeletons = SkeletonCatalog.Load(profile, rebuild);
@@ -233,7 +233,7 @@ internal static class AnimationCommands
     {
         ulong nameHash = CliHash.Require(hashText);
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.Expected(1, () =>
+        return CliErrors.Expected(() =>
         {
             SkeletonCatalog skeletons = SkeletonCatalog.Load(profile);
             int catalogFailed = CliCatalogFailures.Report(context, skeletons.Failures);
@@ -291,7 +291,7 @@ internal static class AnimationCommands
                 SkeletonBone bone = data.Bones[index];
                 var position = bone.Position;
                 context.Output.WriteLine(
-                    $"  bone {index,3}: 0x{bone.NameHash:X16} parent {bone.ParentIndex,4} first child {bone.FirstChildIndex,4} at ({position.X:F3}, {position.Y:F3}, {position.Z:F3})");
+                    $"  bone {index,3}: 0x{bone.NameHash:X16} parent {bone.ParentIndex,4} next sibling {bone.NextSiblingIndex,4} at ({position.X:F3}, {position.Y:F3}, {position.Z:F3})");
             }
 
             return catalogFailed == 0
@@ -311,8 +311,6 @@ internal static class AnimationCommands
 
         foreach (SkeletonOccurrenceFailure failure in failures)
         {
-            // Some branches already include the failure text in their summary
-            // diagnostic. Do not print the same rejected occurrence twice.
             if (resolution.Diagnostics.Any(
                 diagnostic => diagnostic.Contains(failure.Message, StringComparison.Ordinal)))
             {

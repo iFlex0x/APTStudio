@@ -25,12 +25,6 @@ public sealed record SkeletonBodyResolution(
         && Skeleton is not null;
 }
 
-/// <summary>
-/// Resolves one skeleton hash to a decoded physical body. Explicit catalog
-/// coordinates are honored exactly; without one, byte-identical copies are
-/// equivalent, a single decodable candidate is a diagnosed fallback, and
-/// multiple decodable differing bodies are ambiguous.
-/// </summary>
 public sealed class SkeletonBodyResolver
 {
     private readonly Dictionary<ulong, IReadOnlyList<Occurrence>> _byHash;
@@ -58,11 +52,6 @@ public sealed class SkeletonBodyResolver
             _byHash.Add(pair.Key, occurrences.AsReadOnly());
         }
     }
-
-    public IReadOnlyList<SkeletonEntry> Find(ulong nameHash) =>
-        _byHash.TryGetValue(nameHash, out IReadOnlyList<Occurrence>? occurrences)
-            ? occurrences.SelectMany(occurrence => occurrence.Rows).ToList().AsReadOnly()
-            : Array.Empty<SkeletonEntry>();
 
     public SkeletonBodyResolution Resolve(
         ulong nameHash,

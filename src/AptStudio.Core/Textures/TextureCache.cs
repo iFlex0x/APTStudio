@@ -10,8 +10,7 @@ namespace AptStudio.Core.Textures;
 
 public static class TextureCache
 {
-    // 4: the shared envelope stores the full archive path. Older envelopes are
-    // ignored and replaced in place under the same historical file name.
+    // 4: envelopes store the full archive path; older versions are discarded and replaced.
     private const uint FormatVersion = 4;
     private const int RecordSize = 74;
     private const uint MaxHeaderDimension = 65535 * 256 + 255;
@@ -38,9 +37,7 @@ public static class TextureCache
             gameRoot);
     }
 
-    // Deterministic seam for the post-scan observation. The hook runs on the calling
-    // thread after TextureScanner.Scan and before the post-scan stat, so a test can
-    // stage a source change without sleeps or static test state. Production passes null.
+    // Hook runs after the scan and before the post-scan stat.
     internal static IReadOnlyList<TextureEntry> LoadOrScan(
         string archivePath,
         bool rebuild,
@@ -127,9 +124,6 @@ public static class TextureCache
             observedArchive: before);
     }
 
-    // A stable scan authorizes the weak revision claim; a raced scan leaves the
-    // revision null rather than attaching a stamp that does not describe the
-    // bytes that were read.
     private static IReadOnlyList<TextureEntry> StampRevision(
         IReadOnlyList<TextureEntry> textures,
         FileInfo archive)
@@ -148,15 +142,9 @@ public static class TextureCache
     private static string CachePath(string root, string archivePath) =>
         CatalogCacheFile.PathFor(root, archivePath, ".bin");
 
-    // Identity is the full ordinal path, length, last-write timestamp and the
-    // parser/cache versions. The stored path prevents a copied or colliding file
-    // name from serving another archive's rows. This is still a weak same-file
-    // hint for non-adversarial read-only installs, not content authenticity: a
-    // same-length replacement that also preserves the timestamp is served as
-    // current. The checksum detects accidental corruption, and the structural
-    // validation in ReadEntry keeps malformed envelopes out of the catalog.
-    // Decode and export boundaries re-stat and compare the opened header rather
-    // than trusting this stamp.
+    // Identity is path, length, timestamp and parser/cache versions. This is a
+    // weak same-file hint, not content identity: a same-length replacement that
+    // preserves the timestamp is served as current.
     private static bool TryRead(
         string cachePath,
         string archivePath,
@@ -183,8 +171,6 @@ public static class TextureCache
 
         try
         {
-            // The header stamp was just validated against the current file, so it is a
-            // captured revision for every entry in this envelope.
             SourceRevision? revision = SourceRevision.TryCreate(
                 archive.Length, archive.LastWriteTimeUtc, out SourceRevision captured)
                 ? captured
@@ -264,9 +250,7 @@ public static class TextureCache
         int height = (int)heightRaw;
         int surfaces = (int)surfacesRaw;
 
-        // The envelope only stored the reconstructed fields, so reapply the canonical
-        // known-family size policy. The aggregate check above already established the
-        // helper's preconditions.
+        // Reapply the known-family size policy; the checks above establish its preconditions.
         BitmapHead.ValidateStoredChain(
             kind,
             width,

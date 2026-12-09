@@ -10,11 +10,6 @@ namespace AptStudio.Core.Meshes;
 
 internal sealed record MeshBodyContent(MeshHead Head, byte[] Payload);
 
-/// <summary>
-/// One decoded mesh body projected for skin preview. Surface projection can
-/// fail independently of geometry projection; the geometry remains available
-/// for vertex-count matching and geometry-only preview.
-/// </summary>
 public sealed record MeshProjection(MeshGeometry Geometry, MeshSurface? Surface);
 
 public static class MeshDecoder
@@ -22,10 +17,7 @@ public static class MeshDecoder
     private const int LinkPrefixSize = 16;
     private const uint MaterialMarker = 8;
 
-    // 2026-12-03: 42,470 local mesh rows at 37,815 archive-qualified bodies;
-    // 37,516 raw offsets globally, because sector offsets repeat between
-    // files. Counts 2..64. The count includes the leading name. 64 is the
-    // measured maximum, not a proven format limit.
+    // 64 includes the leading name.
     private const uint MaxMaterialNames = 64;
 
     public static MeshData Read(Stream stream, string bodyArchivePath, DpcEntry row) =>
@@ -59,10 +51,6 @@ public static class MeshDecoder
             cancellationToken);
     }
 
-    /// <summary>
-    /// Reads and projects one mesh body for skin preview. A split surface
-    /// retains the indexed stream sizes for the skin's weight-block checks.
-    /// </summary>
     public static MeshProjection ReadSkinProjection(
         Stream stream,
         string bodyArchivePath,
@@ -101,9 +89,6 @@ public static class MeshDecoder
         catch (Exception ex) when (ex is InvalidDataException or IOException
             or UnauthorizedAccessException or NotSupportedException)
         {
-            // UV or surface metadata failure is independent of the indexed
-            // geometry. Keep the geometry available rather than making the
-            // whole skin part depend on a renderable surface.
             return new MeshProjection(
                 data.ToGeometry(cancellationToken),
                 null);
@@ -122,6 +107,16 @@ public static class MeshDecoder
         return MeshData.ParseOwned(content.Head, content.Payload, source);
     }
 
+    // The search index needs the link block without reading the geometry payload.
+    internal static ulong[] ReadMaterialNames(
+        Stream stream, string bodyArchivePath, DpcEntry row, CancellationToken cancellationToken)
+    {
+        string source = $"{Path.GetFileName(bodyArchivePath)} 0x{row.NameHash:X16}";
+        RowExtent.Check(stream, source, row, MeshHead.HeaderSize);
+        MeshHead head = ReadHead(stream, row, source, cancellationToken);
+        return ReadMaterialNames(stream, row, head, source, cancellationToken);
+    }
+
     internal static MeshBodyContent ReadRaw(
         Stream stream,
         string bodyArchivePath,
@@ -138,36 +133,7 @@ public static class MeshDecoder
         }
 
         string source = $"{Path.GetFileName(bodyArchivePath)} 0x{row.NameHash:X16}";
-        byte[] header = BodyRead.ReadExactlyAt(
-            stream, row.BodyOffset, MeshHead.HeaderSize, source, cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
-        MeshHead head = MeshHead.Parse(header, source);
-        if (head.NameHash != row.NameHash)
-        {
-            throw new InvalidDataException(
-                $"{source}: body name 0x{head.NameHash:X16} != row name 0x{row.NameHash:X16}.");
-        }
-
-        if (head.BodySize > int.MaxValue)
-        {
-            throw new InvalidDataException($"{source}: body size {head.BodySize} is too large.");
-        }
-
-        if (head.BodySize > ResourceLimits.MeshBodyBytes)
-        {
-            throw new InvalidDataException(
-                $"{source}: mesh body {head.BodySize} exceeds the measured "
-                + $"{ResourceLimits.MeshBodyBytes}-byte cap.");
-        }
-
-        long rowEnd = row.BodyOffset + row.CompressedSize;
-        long payloadEnd = row.BodyOffset + head.PayloadEnd;
-        if (payloadEnd != rowEnd)
-        {
-            throw new InvalidDataException(
-                $"{source}: payload ends at {payloadEnd}, row ends at {rowEnd}.");
-        }
-
+        MeshHead head = ReadHead(stream, row, source, cancellationToken);
         byte[] payload;
         if (head.Storage == MeshStorage.Raw)
         {
@@ -191,13 +157,43 @@ public static class MeshDecoder
         return new MeshBodyContent(head, payload);
     }
 
-    /// <summary>
-    /// Exact full-content link-block equality without materializing either
-    /// block. The comparison is bounded by two pooled chunks regardless of the
-    /// declared link size. An invalid link extent is not evidence of equality:
-    /// returning false keeps the candidates distinct instead of treating two
-    /// short or empty reads as the same content.
-    /// </summary>
+    private static MeshHead ReadHead(
+        Stream stream, DpcEntry row, string source, CancellationToken cancellationToken)
+    {
+        byte[] header = BodyRead.ReadExactlyAt(
+            stream, row.BodyOffset, MeshHead.HeaderSize, source, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        MeshHead head = MeshHead.Parse(header, source);
+        if (head.NameHash != row.NameHash)
+        {
+            throw new InvalidDataException(
+                $"{source}: body name 0x{head.NameHash:X16} != row name 0x{row.NameHash:X16}.");
+        }
+
+        if (head.BodySize > int.MaxValue)
+        {
+            throw new InvalidDataException($"{source}: body size {head.BodySize} is too large.");
+        }
+
+        if (head.BodySize > ResourceLimits.MeshBodyBytes)
+        {
+            throw new InvalidDataException(
+                $"{source}: mesh body {head.BodySize} exceeds the "
+                + $"{ResourceLimits.MeshBodyBytes}-byte limit.");
+        }
+
+        long rowEnd = row.BodyOffset + row.CompressedSize;
+        long payloadEnd = row.BodyOffset + head.PayloadEnd;
+        if (payloadEnd != rowEnd)
+        {
+            throw new InvalidDataException(
+                $"{source}: payload ends at {payloadEnd}, row ends at {rowEnd}.");
+        }
+
+        return head;
+    }
+
+    // Compares complete link blocks in bounded chunks; invalid extents compare unequal.
     internal static bool LinkBlocksEquivalent(
         Stream leftStream,
         DpcEntry leftRow,
@@ -274,7 +270,7 @@ public static class MeshDecoder
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        // the link block sits at +0x33, outside the fixed 0x40 header window
+        // The link block starts at +0x33 and can extend beyond the 0x40-byte header read.
         long linkEnd = 0x33L + head.LinkSize;
         if (head.LinkSize < LinkPrefixSize || linkEnd > row.CompressedSize)
         {

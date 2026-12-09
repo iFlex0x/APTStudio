@@ -18,7 +18,7 @@ internal static class GeometryCommands
     {
         ulong nameHash = CliHash.Require(hashText);
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.Expected(1, () =>
+        return CliErrors.Expected(() =>
         {
             AssetCatalog catalog = AssetCatalog.Load(profile);
             int catalogFailed = CliCatalogFailures.Report(context, catalog.Failures);
@@ -107,7 +107,7 @@ internal static class GeometryCommands
                         continue;
                     }
 
-                    // Bounds cover all indexed streams; ToGeometry accepts a single index set.
+                    // Bounds cover every indexed stream; an empty material-name list selects all streams.
                     MeshSurface surface = mesh.ToSurface([]);
                     MeshGeometry geometry = surface.Geometry;
                     context.Output.WriteLine(
@@ -129,7 +129,7 @@ internal static class GeometryCommands
     internal static int Skins(CliContext context, string gameRoot)
     {
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.ExpectedIo(1, () =>
+        return CliErrors.ExpectedIo(() =>
         {
             Stopwatch watch = Stopwatch.StartNew();
             AssetCatalog assets = AssetCatalog.Load(profile);
@@ -213,7 +213,8 @@ internal static class GeometryCommands
                         }
                     }
                 }
-                catch (Exception ex) when (ex is InvalidDataException or AmbiguousBodyException)
+                catch (Exception ex) when (ex is InvalidDataException or AmbiguousBodyException
+                    or IOException or UnauthorizedAccessException)
                 {
                     failed++;
                     if (failures.Count < 10)
@@ -239,7 +240,7 @@ internal static class GeometryCommands
     {
         ulong nameHash = CliHash.Require(hashText);
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.Expected(1, () =>
+        return CliErrors.Expected(() =>
         {
             AssetCatalog assets = AssetCatalog.Load(profile);
             int catalogFailed = CliCatalogFailures.Report(context, assets.Failures);
@@ -302,12 +303,13 @@ internal static class GeometryCommands
                     {
                         string packets = part.PacketsParsed
                             ? $"{part.PacketCount} packet{(part.PacketCount == 1 ? string.Empty : "s")} 0x{part.MaterialHash:X16}"
-                            : "packets not measured";
+                            : "packet data unavailable";
                         context.Output.WriteLine(
                             $"  part {part.Index,2}: mesh 0x{part.MeshHash:X16}, {CliFormat.N(part.VertexCount)} vertices, stride {part.Stride}, {packets}");
                     }
                 }
-                catch (AmbiguousBodyException ex)
+                catch (Exception ex) when (ex is AmbiguousBodyException or InvalidDataException
+                    or IOException or UnauthorizedAccessException)
                 {
                     failed++;
                     context.Error.WriteLine(ex.Message);
@@ -355,7 +357,7 @@ internal static class GeometryCommands
         }
 
         GameProfile profile = context.RequireGame(gameRoot);
-        return CliErrors.Expected(1, () =>
+        return CliErrors.Expected(() =>
         {
             Stopwatch watch = Stopwatch.StartNew();
             AssetCatalog assets = AssetCatalog.Load(profile);
@@ -539,8 +541,8 @@ internal static class GeometryCommands
 
     private static Func<ulong, MeshSkinShape?> MeshShapeLookup(
         MeshBodyResolver meshes,
-        Action<string>? reportUnavailable = null,
-        Action<string>? reportDiagnostic = null)
+        Action<string> reportUnavailable,
+        Action<string> reportDiagnostic)
     {
         Dictionary<ulong, MeshSkinShapeReadResult> cache = new();
         return mesh =>
@@ -564,7 +566,7 @@ internal static class GeometryCommands
 
             if (result.Diagnostics.Count > 0)
             {
-                reportDiagnostic?.Invoke(
+                reportDiagnostic(
                     $"mesh 0x{mesh:X16}: "
                     + string.Join(" ", result.Diagnostics));
             }

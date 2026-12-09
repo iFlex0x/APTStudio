@@ -23,6 +23,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
     private readonly CancellationTokenSource _lifetime = new();
     private readonly TextureExportController _textureExport;
     private readonly AudioExportController _audioExport;
+    private readonly ModelExportController _modelExport;
     private readonly System.Windows.Forms.Timer _debounce = new() { Interval = 160 };
     private readonly BrowseHistory _history = new();
     private readonly ToolStripTextBox _search = new()
@@ -42,9 +43,9 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
     private readonly ToolStripButton _back;
     private readonly ToolStripButton _forward;
     private readonly ToolStrip _address;
-    private ResearchAssets? _assets;
+    private ExplorerAssets? _assets;
     private GameSession? _session;
-    private ResearchTarget? _selection;
+    private AssetTarget? _selection;
     private BrowseLocation? _pendingLocation;
     private string? _scope;
     private string _query = "";
@@ -55,7 +56,11 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
     private bool _binding;
     private bool _closing;
     private bool _indexRefreshPending;
+    private Task? _materialCodeLoad;
+    private Task? _materialTextureLoad;
     private int _queryInFlight;
+    private int _rowSelectionRevision;
+    private (string Root, string? Scope, bool Back, bool Forward)? _breadcrumbState;
     private string _resultsStatus = "";
 
     internal ArchiveExplorerForm(ExplorerAppearance appearance, string? game)
@@ -88,6 +93,16 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
                 _status.Text = text;
             }
         };
+        _modelExport = new ModelExportController(
+            () => _loader.IsLoading ? null : _session, _lifetime.Token, appearance);
+        _modelExport.Status += text =>
+        {
+            if (!_closing && !IsDisposed)
+            {
+                _status.Text = text;
+            }
+        };
+        _modelExport.Finished += RefreshVisibleIndexes;
         Text = "APTStudio";
         Icon = Theme.AppIcon;
         AutoScaleDimensions = new SizeF(96, 96);
@@ -125,9 +140,10 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         _sourceSplit.Panel2.Controls.Add(_workSplit);
         _back = ExplorerAppearance.Command("‹ Back", Back);
         _forward = ExplorerAppearance.Command("Forward ›", Forward);
-        _search.TextBox.PlaceholderText = "Search hash or archive";
+        _search.TextBox.PlaceholderText = "Hash, archive or material code";
         appearance.Apply(_search.TextBox);
-        _address = appearance.Bar();
+        _address = appearance.Bar(_back, _forward, new ToolStripSeparator(),
+            ExplorerAppearance.Command("Resonance", () => Scope(null)), _search);
         StatusStrip status = new() { ShowItemToolTips = true };
         appearance.Apply(status);
         status.Items.AddRange([_status, _gameState]);
@@ -142,7 +158,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         {
             if (!_binding && _authority.HasCurrentPublishedResults)
             {
-                ApplySelection(asset is { } row ? new ResearchTarget(row) : null, null);
+                ApplySelection(asset is { } row ? new AssetTarget(row) : null, null);
             }
         };
         _table.DetachRequested += OpenDetached;
@@ -159,24 +175,42 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
                 OpenDetached();
             }
         };
-        _table.SelectionSetChanged += UpdateSelectionStatus;
+        _table.SelectionSetChanged += () =>
+        {
+            _rowSelectionRevision++;
+            _modelExport.CancelIfStale();
+            UpdateSelectionStatus();
+        };
         _table.ArchiveRequested += Scope;
         _table.CopyRequested += asset => CopyText(asset.HashText);
         _table.ExportRequested += rows =>
-            _ = AsyncFaults.Observe(ExportRowsAsync(rows), "asset export");
+            _ = AsyncFaults.Observe(ExportRowsAsync(rows, selectedRows: true), "asset export");
         _table.Status += text => _status.Text = text;
         _inspection.Navigate += Follow;
         _inspection.Status += text => _status.Text = text;
         _inspection.ExportRequested += (target, isCurrent) =>
         {
-            if (target.Asset.Entry is { } entry)
+            if (target.Asset.Type is AssetTypes.Mesh or AssetTypes.Skin
+                && target.Asset.Entry is { } model && _assets is { } assets)
+            {
+                ResultAuthoritySnapshot authority = _authority.Capture();
+                _ = AsyncFaults.Observe(
+                    _modelExport.ExportAsync(this, assets, [model],
+                        () => isCurrent() && _authority.IsCurrent(authority)),
+                    "model export");
+            }
+            else if (target.Asset.Entry is { } entry)
             {
                 _ = AsyncFaults.Observe(
                     _textureExport.ExportSingleAsync(this, entry, isCurrent),
                     "texture export");
             }
         };
-        _table.ViewChanged += () => _authority.ViewChanged();
+        _table.ViewChanged += () =>
+        {
+            _authority.ViewChanged();
+            _modelExport.CancelIfStale();
+        };
         _search.TextChanged += (_, _) =>
         {
             if (!_binding)
@@ -192,7 +226,6 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
             {
                 e.SuppressKeyPress = true;
                 await CommitSearchAsync();
-                _table.FocusRows();
             }
         };
         _filterButton.DropDownOpening += (_, _) =>
@@ -211,7 +244,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         {
             if (game is not null)
             {
-                await OpenAsync(game);
+                await OpenGameAsync(game);
             }
         };
     }
@@ -260,14 +293,11 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
             if (!paneVisible)
             {
                 // Resume the deferred preview before revealing the inner properties
-                // panel; otherwise the pane is visible but still shows its collapsed
-                // placeholder.
+                // panel, or the pane still shows its collapsed placeholder.
                 _inspection.SetPreviewDeferred(false);
             }
 
-            // When the whole preview was hidden the command must reveal properties, not
-            // blindly toggle an inner panel the user could not see. When the pane was
-            // already visible it remains an explicit toggle.
+            // A hidden preview reveals properties; an already visible pane toggles them.
             if (paneVisible)
             {
                 _inspection.ToggleProperties();
@@ -281,6 +311,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         {
             _workSplit.Panel2Collapsed = !_workSplit.Panel2Collapsed;
             _inspection.SetPreviewDeferred(_workSplit.Panel2Collapsed);
+            _modelExport.CancelIfStale();
         });
         ToolStripMenuItem detach = new("Open preview in window", null, (_, _) => OpenDetached());
         view.DropDownItems.AddRange([sources, properties, preview, new ToolStripSeparator(), detach]);
@@ -289,7 +320,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
             sources.Checked = !_sourceSplit.Panel1Collapsed;
             properties.Checked = !_workSplit.Panel2Collapsed && _inspection.PropertiesVisible;
             preview.Checked = !_workSplit.Panel2Collapsed;
-            detach.Enabled = _selection is not null;
+            detach.Enabled = _authority.HasCurrentPublishedResults && _selection is not null;
         };
         ToolStripMenuItem export = new("&Export");
         ToolStripMenuItem current = new("Current asset…", null, async (_, _) =>
@@ -304,12 +335,13 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         };
         ToolStripMenuItem selected = new("Selected assets…", null, async (_, _) =>
         {
-            await ExportRowsAsync(_table.SelectedRows);
+            await ExportRowsAsync(_table.SelectedRows, selectedRows: true);
         }) { ShortcutKeyDisplayString = "Ctrl+Shift+E" };
-        ToolStripMenuItem cancel = new("Cancel running batch", null, (_, _) =>
+        ToolStripMenuItem cancel = new("Cancel running export", null, (_, _) =>
         {
             _textureExport.CancelBatch();
             _audioExport.CancelBatch();
+            _modelExport.Cancel();
         })
         {
             ShortcutKeyDisplayString = "Esc",
@@ -318,21 +350,25 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
             [current, selected, new ToolStripSeparator(), cancel]);
         export.DropDownOpening += (_, _) =>
         {
-            bool busy = _textureExport.IsBatchRunning || _audioExport.IsBatchRunning;
-            ResearchAsset? selectedAsset = _selection?.Asset;
+            bool busy = _textureExport.IsBatchRunning || _audioExport.IsBatchRunning || _modelExport.IsBusy;
+            AssetRow? selectedAsset = _selection?.Asset;
             current.Text = selectedAsset?.Type switch
             {
                 AssetTypes.Texture => "Current texture as PNG…",
                 AssetTypes.Audio => "Current audio as Ogg…",
+                AssetTypes.Mesh => "Current standalone mesh as GLB…",
+                AssetTypes.Skin => "Current complete skin as GLB…",
                 _ => "Current asset…",
             };
-            current.Enabled = !busy && selectedAsset is { } asset && asset.Type switch
+            current.Enabled = !busy && _authority.HasCurrentPublishedResults
+                && selectedAsset is { } asset && asset.Type switch
             {
                 AssetTypes.Texture => asset.Texture is not null,
                 AssetTypes.Audio => true,
+                AssetTypes.Mesh or AssetTypes.Skin => asset.BodyAvailable,
                 _ => false,
             };
-            selected.Enabled = !busy && AssetTable.CanExport(_table.SelectedRows);
+            selected.Enabled = !busy && _authority.HasCurrentPublishedResults && AssetTable.CanExport(_table.SelectedRows);
             cancel.Enabled = busy;
         };
         ToolStripMenuItem tools = new("&Tools");
@@ -545,6 +581,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         {
             _display = display;
             _authority.ViewChanged();
+            _modelExport.CancelIfStale();
         }
 
         _table.SetDisplay(display, 128);
@@ -582,18 +619,24 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
 
     private void SetBreadcrumb()
     {
-        ToolStripItem[] old = _address.Items.Cast<ToolStripItem>()
-            .Where(item => item != _back && item != _forward && item != _search).ToArray();
-        _address.Items.Clear();
-        foreach (ToolStripItem item in old)
+        // A search against the same scope must not rebuild the address strip.
+        var state = (_assets?.Game.Profile.Root ?? "", _scope,
+            _history.CanGoBack, _history.CanGoForward);
+        if (_breadcrumbState == state)
         {
-            item.Dispose();
+            return;
+        }
+
+        _breadcrumbState = state;
+        // Keep the hosted edit control attached while replacing the scope crumbs.
+        int firstCrumb = _address.Items.IndexOf(_search) + 1;
+        while (_address.Items.Count > firstCrumb)
+        {
+            _address.Items[^1].Dispose();
         }
 
         _back.Enabled = _history.CanGoBack;
         _forward.Enabled = _history.CanGoForward;
-        _address.Items.AddRange([_back, _forward, new ToolStripSeparator(),
-            ExplorerAppearance.Command("Resonance", () => Scope(null)), _search]);
         if (_scope is not { } scope || _assets is not { } assets)
         {
             _address.Items.Add(new ToolStripLabel("›  All archives"));
@@ -619,11 +662,9 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         };
         if (picker.ShowDialog(this) == DialogResult.OK)
         {
-            await OpenAsync(picker.SelectedPath);
+            await OpenGameAsync(picker.SelectedPath);
         }
     }
-
-    internal Task OpenGameAsync(string root) => OpenAsync(root);
 
     internal Task QueryForTestAsync(string query)
     {
@@ -640,9 +681,9 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         return CommitSearchAsync();
     }
 
-    internal ResearchAssets? AssetsForTest => _assets;
+    internal ExplorerAssets? AssetsForTest => _assets;
 
-    internal ResearchAsset? SelectedAsset => _selection?.Asset;
+    internal AssetRow? SelectedAsset => _selection?.Asset;
 
     internal GameSession? SessionForTest => _session;
 
@@ -654,11 +695,11 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
     {
         if (_assets is { } assets)
         {
-            await OpenAsync(assets.Game.Profile.Root);
+            await OpenGameAsync(assets.Game.Profile.Root);
         }
     }
 
-    private async Task OpenAsync(string root)
+    internal async Task OpenGameAsync(string root)
     {
         try
         {
@@ -693,6 +734,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
             }
         });
         GameSessionLoad load = _loader.StartLoad(profile, progress);
+        _modelExport.Cancel();
         generation = load.Generation;
         GameSessionLoadResult outcome = await load.Completion;
         if (_closing || !_loader.IsCurrent(generation))
@@ -700,9 +742,21 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
             return;
         }
 
-        if (outcome.Session is not { } game || !_loader.Publish(generation, game))
+        if (outcome.Session is not { } game)
         {
             _status.Text = outcome.Error ?? "Game catalog unavailable.";
+            return;
+        }
+
+        await _modelExport.PendingMove;
+        if (_closing || !_loader.IsCurrent(generation))
+        {
+            return;
+        }
+
+        if (!_loader.Publish(generation, game))
+        {
+            _status.Text = "Game catalog unavailable.";
             return;
         }
 
@@ -718,7 +772,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
 
             ApplySelection(null, null);
             _assets?.Dispose();
-            _assets = new ResearchAssets(game);
+            _assets = new ExplorerAssets(game);
             _session = game;
             _saveLastGameRoot(profile.Root);
             _history.Clear();
@@ -764,10 +818,8 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         }
         catch (Exception fault)
         {
-            // The published candidate becomes current before the UI apply starts. A failure here
-            // must fail closed: detach the half-applied view, dispose the candidate and retired
-            // sessions through the loader, and leave no partial session visible. Cleanup faults
-            // are diagnostics; they must not skip FailApply or the presentation reset.
+            // The published session becomes current before the UI apply starts. Fail closed:
+            // detach the half-applied view and dispose the failed session through the loader.
             Exception? cleanupFault = null;
             _selection = null;
             _scope = null;
@@ -825,14 +877,10 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
             }
         }
 
-        ResearchAssets opened = _assets!;
+        ExplorerAssets opened = _assets!;
         Task firstQuery = QueryAsync(null);
         _ = AsyncFaults.Observe(WarmIndexesAsync(opened), "archive discovery");
         await firstQuery;
-        if (!_closing && ReferenceEquals(opened, _assets))
-        {
-            _table.FocusRows();
-        }
     }
 
     private static Exception? CombineCleanup(Exception? first, Exception? second) =>
@@ -894,13 +942,15 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
     {
         _authority.ViewChanged();
         _authority.BeginRequest();
+        _modelExport.CancelIfStale();
     }
 
     private async Task QueryAsync(
-        ResearchTarget? preferred,
+        AssetTarget? preferred,
         WorkspaceNavigationState? state = null,
         bool exact = false,
-        int? scroll = null)
+        int? scroll = null,
+        IReadOnlySet<AssetRow>? selection = null)
     {
         if (_assets is null || _closing)
         {
@@ -910,9 +960,10 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         _indexRefreshPending = false;
         BrowseLocation? pending = _pendingLocation;
         int version = _queryInFlight = _authority.BeginRequest();
+        _modelExport.CancelIfStale();
         try
         {
-            await QueryCoreAsync(version, preferred, state, exact, scroll);
+            await QueryCoreAsync(version, preferred, state, exact, scroll, selection);
         }
         catch (OperationCanceledException) when (_closing)
         {
@@ -944,10 +995,11 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
 
     private async Task QueryCoreAsync(
         int version,
-        ResearchTarget? preferred,
+        AssetTarget? preferred,
         WorkspaceNavigationState? requestedState,
         bool exact,
-        int? scroll)
+        int? scroll,
+        IReadOnlySet<AssetRow>? selection)
     {
         _debounce.Stop();
         if (_assets is not { } assets || _closing)
@@ -957,6 +1009,9 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
 
         AssetTypes types = _filter;
         string query = _query;
+        bool materialSearch = IncludesMaterialSearch(types, query);
+        bool materialModels = materialSearch && (types & (AssetTypes.Mesh | AssetTypes.Skin)) != 0;
+        bool materialTextures = materialSearch && (types & (AssetTypes.Material | AssetTypes.Texture)) != 0;
         string? path = _scope;
         TextureFilter filter = _textureFilter;
         try
@@ -972,8 +1027,8 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
                     AssetTypes.Skeleton => "Indexing skeletons…",
                     _ => "Indexing assets…",
                 };
-                // A warm index is not a reason to tear down the table and the preview.
-                // Only the first load shows the scanning state and clears stale rows.
+                // A warm index keeps the table and preview; only the first load shows
+                // the scanning state and clears stale rows.
                 if (!assets.IsPrepared(index))
                 {
                     if (!Current())
@@ -1023,7 +1078,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
                 SetBreadcrumb();
             }
         }
-        catch (Exception fault) when (ResearchAssets.ReadFault(fault))
+        catch (Exception fault) when (ExplorerAssets.ReadFault(fault))
         {
             if (Current())
             {
@@ -1038,13 +1093,23 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
             return;
         }
 
-        ResearchAsset[] rows = await Task.Run(() => assets.Find(path, query, types, filter));
+        if (materialTextures)
+        {
+            ObserveMaterialSearch(assets, assets.LoadTextureUsesAsync(), ref _materialTextureLoad);
+        }
+
+        if (materialModels)
+        {
+            ObserveMaterialSearch(assets, assets.LoadMaterialCodesAsync(), ref _materialCodeLoad);
+        }
+
+        AssetRow[] rows = await Task.Run(() => assets.Find(path, query, types, filter));
         if (!Current())
         {
             return;
         }
 
-        ResearchAsset? targetRow = null;
+        AssetRow? targetRow = null;
         if (preferred is { } wanted)
         {
             int found = Array.FindIndex(rows, row => row.Identity == wanted.Asset.Identity);
@@ -1057,7 +1122,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         _binding = true;
         try
         {
-            _table.SetRows(rows, targetRow, "No matching assets.", types, requirePreferred: exact);
+            _table.SetRows(rows, targetRow, "No matching assets.", types, selection, requirePreferred: exact);
             if (_table.Display != _display)
             {
                 _table.SetDisplay(_display, 128);
@@ -1073,7 +1138,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
             _binding = false;
         }
 
-        ResearchTarget? selectedTarget = null;
+        AssetTarget? selectedTarget = null;
         WorkspaceNavigationState? selectedState = null;
         if (_table.Selected is { } selected)
         {
@@ -1089,7 +1154,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
             }
             else
             {
-                selectedTarget = new ResearchTarget(selected);
+                selectedTarget = new AssetTarget(selected);
             }
         }
 
@@ -1101,14 +1166,52 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         {
             status += "   |   The requested asset occurrence is no longer in this view.";
         }
-        _resultsStatus = string.Join("   |   ", assets.BrowseDiagnostics(types).Prepend(status));
+        IEnumerable<string> diagnostics = assets.BrowseDiagnostics(types);
+        if (materialSearch)
+        {
+            status += (materialModels && _materialCodeLoad?.IsCompleted == false
+                || materialTextures && _materialTextureLoad?.IsCompleted == false)
+                ? "   |   Indexing material relationships…"
+                : "   |   Search includes material code references";
+            if (assets.MaterialSearchError(materialModels) is { } materialError)
+            {
+                diagnostics = diagnostics.Append(materialError);
+            }
+        }
+        _resultsStatus = string.Join("   |   ", diagnostics.Prepend(status).Distinct(StringComparer.Ordinal));
         UpdateSelectionStatus();
 
         bool Current() =>
             !_closing && _authority.IsRequestCurrent(version) && ReferenceEquals(_assets, assets);
     }
 
-    private async Task WarmIndexesAsync(ResearchAssets assets)
+    private static bool IncludesMaterialSearch(AssetTypes types, string query) =>
+        (types & (AssetTypes.Material | AssetTypes.Texture | AssetTypes.Mesh | AssetTypes.Skin)) != 0
+        && AssetSearchQuery.Parse(query).CanMatchMaterialCode;
+
+    private void ObserveMaterialSearch(ExplorerAssets assets, Task load, ref Task? observed)
+    {
+        if (!ReferenceEquals(load, observed))
+        {
+            observed = load;
+            if (!load.IsCompleted)
+            {
+                _ = AsyncFaults.Observe(RefreshMaterialSearchAsync(assets, load), "material code search");
+            }
+        }
+    }
+
+    private async Task RefreshMaterialSearchAsync(ExplorerAssets assets, Task load)
+    {
+        await load;
+        if (!_closing && ReferenceEquals(_assets, assets) && IncludesMaterialSearch(_filter, _query))
+        {
+            _indexRefreshPending = true;
+            RefreshVisibleIndexes();
+        }
+    }
+
+    private async Task WarmIndexesAsync(ExplorerAssets assets)
     {
         await assets.DiscoverAudioAsync();
         if (!Current())
@@ -1137,14 +1240,16 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
 
     private void RefreshVisibleIndexes()
     {
-        if (_queryInFlight != 0 || _pendingLocation is not null || _debounce.Enabled || _closing)
+        if (!_indexRefreshPending || _queryInFlight != 0 || _pendingLocation is not null
+            || _debounce.Enabled || _closing || _modelExport.IsBusy)
         {
             return;
         }
 
         _indexRefreshPending = false;
         BrowseLocation here = Here();
-        _ = QueryAsync(here.Target, here.State, exact: here.Target is not null, scroll: here.Scroll);
+        _ = QueryAsync(here.Target, here.State, exact: here.Target is not null, scroll: here.Scroll,
+            selection: _table.SelectedRows.ToHashSet());
     }
 
     private void UpdateSelectionStatus()
@@ -1158,7 +1263,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         }
     }
 
-    private bool UpdateArchives(ResearchAssets assets)
+    private bool UpdateArchives(ExplorerAssets assets)
     {
         IEnumerable<string> extra = assets.AudioPacks.Concat(
             assets.Audio?.Archives.Select(archive => archive.Path) ?? []);
@@ -1180,10 +1285,11 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
     }
 
     private void ApplySelection(
-        ResearchTarget? target,
+        AssetTarget? target,
         WorkspaceNavigationState? state)
     {
         _selection = target;
+        _modelExport.CancelIfStale();
         _inspection.ShowSelection(_assets, target, state);
     }
 
@@ -1204,7 +1310,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         path is not null && _assets is { } assets
         && ArchiveScope.Contains(path, Path.Combine(assets.Game.Profile.Root, "SOUNDBANKS"));
 
-    internal void Follow(ResearchTarget target)
+    internal void Follow(AssetTarget target)
     {
         BrowseLocation here = Here();
         if (here.Types == target.Asset.Type && here.Query.Length == 0 && here.Filter.IsAll
@@ -1293,7 +1399,10 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         _binding = true;
         try
         {
-            _search.Text = location.Query;
+            if (_search.Text != location.Query)
+            {
+                _search.Text = location.Query;
+            }
         }
         finally
         {
@@ -1307,7 +1416,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         UpdateMenu();
 
         // A reference can originate inside the inspector's native ListView
-        // activation handler. Let it finish before disposing that inspector.
+        // activation handler; let it finish before disposing that inspector.
         await Task.Yield();
         if (!_closing && _authority.IsRequestCurrent(request) && ReferenceEquals(pending, _pendingLocation))
         {
@@ -1316,11 +1425,11 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         }
     }
 
-    private async Task ExportRowsAsync(IReadOnlyList<ResearchAsset> rows)
+    private async Task ExportRowsAsync(IReadOnlyList<AssetRow> rows, bool selectedRows = false)
     {
         try
         {
-            await ExportRowsCoreAsync(rows);
+            await ExportRowsCoreAsync(rows, selectedRows);
         }
         catch (OperationCanceledException) when (_closing || _lifetime.IsCancellationRequested)
         {
@@ -1336,8 +1445,31 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         }
     }
 
-    private async Task ExportRowsCoreAsync(IReadOnlyList<ResearchAsset> rows)
+    private async Task ExportRowsCoreAsync(IReadOnlyList<AssetRow> rows, bool selectedRows)
     {
+        ResultAuthoritySnapshot authority = _authority.Capture();
+        AssetEntry[] models = rows
+            .Where(row => row.Type is AssetTypes.Mesh or AssetTypes.Skin)
+            .Select(row => row.Entry)
+            .OfType<AssetEntry>()
+            .ToArray();
+        if (models.Length > 0)
+        {
+            if (models.Length != rows.Count)
+            {
+                _status.Text = "Select only mesh and skin rows for GLB export.";
+            }
+            else if (_assets is { } assets)
+            {
+                int selectionRevision = _rowSelectionRevision;
+                await _modelExport.ExportAsync(this, assets, models, () =>
+                    !_closing && _authority.IsCurrent(authority)
+                    && (selectedRows ? _rowSelectionRevision == selectionRevision : _selection?.Asset == rows[0]));
+            }
+
+            return;
+        }
+
         AssetEntry[] textures = rows
             .Where(row => row.Type == AssetTypes.Texture)
             .Select(row => row.Entry)
@@ -1349,10 +1481,9 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
             .OfType<AudioEntry>()
             .ToArray();
         GameSession? session = _session;
-        ResultAuthoritySnapshot authority = _authority.Capture();
         if (textures.Length == 0 && audio.Length == 0)
         {
-            _status.Text = "Only textures and audio can be exported.";
+            _status.Text = "Select textures, audio, or models to export.";
         }
         else if (textures.Length > 0 && audio.Length > 0)
         {
@@ -1360,7 +1491,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         }
         else if (textures.Length == 1)
         {
-            ResearchAsset expected = rows.First(row => row.Entry == textures[0]);
+            AssetRow expected = rows.First(row => row.Entry == textures[0]);
             Func<bool> current = () =>
                 !_closing && _authority.IsCurrent(authority)
                 && ReferenceEquals(session, _session)
@@ -1372,7 +1503,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
             Func<bool> current = () =>
                 !_closing && _authority.IsCurrent(authority)
                 && ReferenceEquals(session, _session)
-                && TextureExportSelection.SameMultiset(
+                && ExportSelection.SameMultiset(
                     textures,
                     _table.SelectedRows
                         .Where(row => row.Type == AssetTypes.Texture)
@@ -1382,7 +1513,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         }
         else if (audio.Length == 1)
         {
-            ResearchAsset expected = rows.First(row => row.Audio == audio[0]);
+            AssetRow expected = rows.First(row => row.Audio == audio[0]);
             Func<bool> current = () =>
                 !_closing && _authority.IsCurrent(authority)
                 && session is not null && ReferenceEquals(session, _session)
@@ -1421,7 +1552,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
 
     private void OpenDetached()
     {
-        if (_selection is not { } target || _assets is not { } assets)
+        if (!_authority.HasCurrentPublishedResults || _selection is not { } target || _assets is not { } assets)
         {
             return;
         }
@@ -1431,6 +1562,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
             Text = $"{target.Asset.Type} preview · {target.Asset.HashText}", Icon = Icon,
             Size = new Size(1080, 830), MinimumSize = new Size(520, 390),
             StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false,
+            KeyPreview = true,
         };
         _appearance.Apply(window);
         InspectionPane child = new(_appearance, null, null);
@@ -1439,9 +1571,17 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         _appearance.Apply(status);
         status.Items.Add(windowStatus);
         window.Controls.AddRange([child, status]);
-        // Own the detached pane's commands instead of leaving its enabled controls dead.
-        // The export uses this pane's exact occurrence and its own selection predicate;
-        // it must never fall back to the main window's current selection.
+        bool closed = false;
+        window.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Escape && _modelExport.IsBusy)
+            {
+                e.SuppressKeyPress = true;
+                _modelExport.Cancel();
+            }
+        };
+        // Own the detached pane's commands; its export uses this pane's exact occurrence
+        // and its own selection predicate, never the main window's current selection.
         void ShowStatus(string text)
         {
             if (!window.IsDisposed)
@@ -1458,16 +1598,22 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
                 return;
             }
 
+            Func<bool> current = () =>
+                !closed && !window.IsDisposed && ReferenceEquals(_assets, assets) && isCurrent();
+            if (detachedTarget.Asset.Type is AssetTypes.Mesh or AssetTypes.Skin)
+            {
+                _ = AsyncFaults.Observe(
+                    _modelExport.ExportAsync(window, assets, [entry], current, ShowStatus),
+                    "detached model export");
+                return;
+            }
+
             if (_textureExport.IsBusy)
             {
                 ShowStatus("A texture export is already running.");
                 return;
             }
 
-            Func<bool> current = () =>
-                !window.IsDisposed
-                && ReferenceEquals(_assets, assets)
-                && isCurrent();
             _ = AsyncFaults.Observe(
                 _textureExport.ExportSingleAsync(window, entry, current, ShowStatus),
                 "detached texture export");
@@ -1475,7 +1621,9 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         child.Status += ShowStatus;
         window.FormClosed += (_, _) =>
         {
+            closed = true;
             child.Status -= ShowStatus;
+            _modelExport.CancelIfStale();
         };
         window.Shown += (_, _) => child.ShowSelection(assets, target);
         window.Show(this);
@@ -1526,7 +1674,7 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
 
                 return true;
             case Keys.Control | Keys.Shift | Keys.E:
-                _ = ExportRowsAsync(_table.SelectedRows);
+                _ = ExportRowsAsync(_table.SelectedRows, selectedRows: true);
                 return true;
             case Keys.F5:
                 _ = RescanAsync();
@@ -1537,9 +1685,10 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
             case Keys.Alt | Keys.Right:
                 Forward();
                 return true;
-            case Keys.Escape when _textureExport.IsBatchRunning || _audioExport.IsBatchRunning:
+            case Keys.Escape when _textureExport.IsBatchRunning || _audioExport.IsBatchRunning || _modelExport.IsBusy:
                 _textureExport.CancelBatch();
                 _audioExport.CancelBatch();
+                _modelExport.Cancel();
                 return true;
             default:
                 return base.ProcessCmdKey(ref message, keys);
@@ -1551,10 +1700,12 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         if (disposing && !_closing)
         {
             _closing = true;
+            TryCleanup(_modelExport.Cancel);
             TryCleanup(_lifetime.Cancel);
             TryCleanup(_debounce.Dispose);
             TryCleanup(_textureExport.Dispose);
             TryCleanup(_audioExport.Dispose);
+            TryCleanup(_modelExport.Dispose);
             TryCleanup(() => _inspection.ShowSelection(null, null));
             TryCleanup(() => _assets?.Dispose());
             TryCleanup(_loader.Dispose);
@@ -1609,6 +1760,3 @@ internal sealed class ArchiveExplorerForm : Form, IMessageFilter
         }
     }
 }
-
-
-

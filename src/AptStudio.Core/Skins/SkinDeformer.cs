@@ -15,12 +15,8 @@ public sealed record SkinPaletteBone(int Slot, int SkeletonBone, ulong NameHash)
 
 public sealed record SkinnedPart(SkinPart Part, MeshGeometry Geometry);
 
-/// <summary>
-/// A reusable output buffer for one skin's immutable topology. The deformer
-/// fills <see cref="Positions"/> in place; callers must not retain an earlier
-/// frame's positions after the next deform. <see cref="Indices"/> is shared
-/// with the deformer and never modified.
-/// </summary>
+// Reused output buffer. Positions are overwritten by the next deform and must not
+// be retained; Indices is immutable and shared.
 public sealed class SkinPoseBuffer
 {
     private readonly Vector3[] _positions;
@@ -50,25 +46,17 @@ public sealed class SkinDeformer
 {
     private const int MaxSlots = 4096;
 
-    // Mirrors the parser's bind-matrix affine tolerance and is applied only at
-    // the bind input and inverse boundaries; computed world/skin matrices are
-    // required to be finite, not separately affine.
+    // Applies at the bind input and inverse boundaries; computed matrices are only
+    // checked for finiteness.
     private const float AffineTolerance = 1e-3f;
 
-    // Chosen API-domain margin, not a format-derived bound. Decoder and UI
-    // rotations stay far inside it. Values inside the margin are accepted
-    // unnormalized; a quaternion outside it is rejected rather than normalized.
+    // API-domain margin, not a format bound; rotations are validated, never normalized.
     private const float RotationLengthSquaredTolerance = 1e-3f;
 
-    // Dimensionless identity residual for bind * inverse and inverse * bind.
-    // Scaling this by the bind magnitude would let a 1e19 bind accept a zero or
-    // garbage inverse whose product residual is about 1; the valid 1e19,1e19,1
-    // bind residual is about 1.2e-7 in both orders.
+    // Identity residual is dimensionless; scaling by bind magnitude would admit invalid inverses.
     private const float InverseIdentityTolerance = 1e-3f;
 
-    // 2^-126, the smallest positive normal single-precision value. Row lengths
-    // are computed in double so a normal float such as 1e-30 does not underflow
-    // to zero; subnormal and above-range lengths are rejected.
+    // 2^-126, the smallest positive normal float; row lengths are computed in double.
     private const double MinimumNormalScale = 1.1754943508222875e-38;
 
     private readonly SkeletonData _skeleton;
@@ -131,6 +119,44 @@ public sealed class SkinDeformer
     public IReadOnlyList<SkinPaletteBone> Bones => _bones;
 
     public IReadOnlyList<SkinnedPart> Parts => _parts;
+
+    public SkeletonData Skeleton => _skeleton;
+
+    public int VertexCount => _vertexCount;
+
+    public ReadOnlySpan<int> Indices => _indices;
+
+    public ReadOnlySpan<int> PartVertexOffsets => _partVertexOffsets;
+
+    // -1 means the palette slot is not bound.
+    public ReadOnlySpan<int> SlotToBone => _slotToBone;
+
+    public ReadOnlySpan<Matrix4x4> BindInverses => _bindInverse;
+
+    // Bind local from stored row-vector bind-world transforms: root is BindWorld,
+    // otherwise BindWorld * inverse(parent BindWorld).
+    public Matrix4x4 BindLocal(int skeletonBone)
+    {
+        if ((uint)skeletonBone >= (uint)_skeleton.Bones.Count)
+        {
+            throw new ArgumentOutOfRangeException(nameof(skeletonBone));
+        }
+
+        SkeletonBone bone = _skeleton.Bones[skeletonBone];
+        return bone.ParentIndex < 0
+            ? bone.BindWorld
+            : bone.BindWorld * _bindInverse[bone.ParentIndex];
+    }
+
+    public SkinWeightBuffer Weights(int partIndex)
+    {
+        if ((uint)partIndex >= (uint)_weights.Length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(partIndex));
+        }
+
+        return _weights[partIndex];
+    }
 
     public static SkinDeformer Create(
         SkinData skin,
@@ -276,23 +302,12 @@ public sealed class SkinDeformer
         return DeformCore(map, null, true, null)!;
     }
 
-    /// <summary>
-    /// Applies an absolute pose with explicit track presence: a null element
-    /// keeps the bind local rotation, while a non-null identity replaces it.
-    /// </summary>
+    // A null element keeps the bind local rotation; a non-null identity replaces it.
     public MeshGeometry DeformAbsoluteTracks(IReadOnlyList<Quaternion?>? rotations) =>
         DeformAbsoluteTracksCore(rotations, null)!;
 
-    /// <summary>
-    /// Creates an output buffer that can be filled repeatedly without
-    /// allocating new positions or rebuilding the immutable index topology.
-    /// </summary>
     public SkinPoseBuffer CreatePoseBuffer() => new(this, _vertexCount, _indices);
 
-    /// <summary>
-    /// Applies an absolute track pose into an existing buffer. The buffer's
-    /// positions change on every call; earlier frames are not preserved.
-    /// </summary>
     public void DeformAbsoluteTracksInto(
         SkinPoseBuffer buffer,
         IReadOnlyList<Quaternion?>? rotations)
@@ -390,7 +405,7 @@ public sealed class SkinDeformer
                 16 => 4,
                 32 => 8,
                 _ => throw new InvalidDataException(
-                    $"part {part.Part.Index}: weight stride {weights.Stride} is not measured."),
+                    $"part {part.Part.Index}: unsupported weight stride {weights.Stride}."),
             };
 
             int vertexOffset = _partVertexOffsets[partIndex];
@@ -451,9 +466,7 @@ public sealed class SkinDeformer
         return (min, max);
     }
 
-    // The projection arrays are int-indexed. Accumulating in long prevents a
-    // multi-part sum from wrapping; the int bound is a platform/API limit, not a
-    // measured memory budget.
+    // int-indexed projection arrays; the int bound is an API limit, not a memory budget.
     internal static void ValidateAggregateCounts(
         long vertexCount,
         long indexCount,
@@ -476,93 +489,114 @@ public sealed class SkinDeformer
         Quaternion?[]? tracks,
         bool absolute)
     {
-        Matrix4x4 World(int index)
+        List<int> path = new();
+        for (int start = 0; start < _skeleton.Bones.Count; start++)
         {
-            if (state[index] == 2)
+            if (state[start] == 2)
             {
-                return pose[index];
+                continue;
             }
 
-            if (state[index] == 1)
+            path.Clear();
+            int current = start;
+            while (state[current] != 2)
             {
-                throw new InvalidDataException(
-                    $"skeleton 0x{_skeleton.Head.NameHash:X16} has a parent cycle at bone {index}.");
-            }
-
-            state[index] = 1;
-            SkeletonBone bone = _skeleton.Bones[index];
-            int parent = bone.ParentIndex;
-            int boneCount = _skeleton.Bones.Count;
-            if (parent < -1 || parent >= boneCount)
-            {
-                throw new InvalidDataException(
-                    $"skeleton 0x{_skeleton.Head.NameHash:X16} bone {index} parent {parent} is out of range; skeleton bone count {boneCount}.");
-            }
-
-            Matrix4x4 local = parent < 0
-                ? bone.BindWorld
-                : bone.BindWorld * _bindInverse[parent];
-            Quaternion rotation = Quaternion.Identity;
-            bool present = false;
-            if (tracks is not null)
-            {
-                if (index < tracks.Length
-                    && tracks[index] is Quaternion trackRotation)
+                if (state[current] == 1)
                 {
-                    rotation = trackRotation;
-                    present = true;
+                    throw new InvalidDataException(
+                        $"skeleton 0x{_skeleton.Head.NameHash:X16} has a parent cycle at bone {current}.");
                 }
+
+                state[current] = 1;
+                path.Add(current);
+                int parent = _skeleton.Bones[current].ParentIndex;
+                int boneCount = _skeleton.Bones.Count;
+                if (parent < -1 || parent >= boneCount)
+                {
+                    throw new InvalidDataException(
+                        $"skeleton 0x{_skeleton.Head.NameHash:X16} bone {current} parent {parent} is out of range; skeleton bone count {boneCount}.");
+                }
+
+                if (parent < 0)
+                {
+                    break;
+                }
+
+                current = parent;
             }
-            else
+
+            for (int index = path.Count - 1; index >= 0; index--)
             {
-                present = rotations is not null
-                    && rotations.TryGetValue(index, out rotation);
+                int bone = path[index];
+                pose[bone] = ResolveWorld(bone, pose, rotations, tracks, absolute);
+                state[bone] = 2;
             }
-
-            if (present)
-            {
-                ValidateRotation(rotation, _skeleton.Head.NameHash, index);
-            }
-
-            EnsureFinite(local, _skeleton.Head.NameHash, index, "bind local matrix");
-
-            // An explicit identity is a real local rotation in absolute mode;
-            // only an absent track keeps the bind local rotation.
-            bool hasRotation = present && (absolute || rotation != Quaternion.Identity);
-            if (absolute && hasRotation)
-            {
-                local = ComposeAbsoluteLocal(
-                    local, rotation, _skeleton.Head.NameHash, index);
-            }
-
-            Matrix4x4 world = local;
-            if (parent >= 0)
-            {
-                world = local * World(parent);
-                EnsureFinite(world, _skeleton.Head.NameHash, index, "world matrix");
-            }
-
-            if (!absolute && hasRotation)
-            {
-                world = Matrix4x4.CreateFromQuaternion(rotation) * world;
-                EnsureFinite(world, _skeleton.Head.NameHash, index, "world matrix");
-            }
-
-            pose[index] = world;
-            state[index] = 2;
-            return world;
-        }
-
-        for (int index = 0; index < _skeleton.Bones.Count; index++)
-        {
-            World(index);
         }
     }
 
-    // Bind locals are row-vector transforms: v' = v * S * R + T. The first
-    // three rows are scale * rotation, so their lengths recover S and the
-    // normalized rows are R. Rebuild S * R for the absolute rotation, keeping
-    // T. Shear and reflected bases cannot be represented this way.
+    private Matrix4x4 ResolveWorld(
+        int index,
+        Matrix4x4[] pose,
+        IReadOnlyDictionary<int, Quaternion>? rotations,
+        Quaternion?[]? tracks,
+        bool absolute)
+    {
+        SkeletonBone bone = _skeleton.Bones[index];
+        int parent = bone.ParentIndex;
+        Matrix4x4 local = parent < 0
+            ? bone.BindWorld
+            : bone.BindWorld * _bindInverse[parent];
+        Quaternion rotation = Quaternion.Identity;
+        bool present = false;
+        if (tracks is not null)
+        {
+            if (index < tracks.Length
+                && tracks[index] is Quaternion trackRotation)
+            {
+                rotation = trackRotation;
+                present = true;
+            }
+        }
+        else
+        {
+            present = rotations is not null
+                && rotations.TryGetValue(index, out rotation);
+        }
+
+        if (present)
+        {
+            ValidateRotation(rotation, _skeleton.Head.NameHash, index);
+        }
+
+        EnsureFinite(local, _skeleton.Head.NameHash, index, "bind local matrix");
+
+        // An explicit identity is a real local rotation in absolute mode; only an
+        // absent track keeps the bind local rotation.
+        bool hasRotation = present && (absolute || rotation != Quaternion.Identity);
+        if (absolute && hasRotation)
+        {
+            local = ComposeAbsoluteLocal(
+                local, rotation, _skeleton.Head.NameHash, index);
+        }
+
+        Matrix4x4 world = local;
+        if (parent >= 0)
+        {
+            world = local * pose[parent];
+            EnsureFinite(world, _skeleton.Head.NameHash, index, "world matrix");
+        }
+
+        if (!absolute && hasRotation)
+        {
+            world = Matrix4x4.CreateFromQuaternion(rotation) * world;
+            EnsureFinite(world, _skeleton.Head.NameHash, index, "world matrix");
+        }
+
+        return world;
+    }
+
+    // Bind locals are row-vector transforms (v' = v * S * R + T): the first three
+    // rows recover S and R, T is kept. Shear and reflections are rejected.
     internal static Matrix4x4 ComposeAbsoluteLocal(
         Matrix4x4 local,
         Quaternion rotation,

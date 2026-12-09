@@ -50,8 +50,7 @@ internal sealed class ArchiveNavigation
         if (string.Equals(_root, root, StringComparison.Ordinal)
             && _paths.SetEquals(paths))
         {
-            // Same source set: keep the user's expansion and selection instead of
-            // rebuilding on every debounced query.
+            // Same source set: keep the user's expansion and selection.
             Select(selection);
             return;
         }
@@ -155,5 +154,3 @@ internal sealed class ArchiveNavigation
         }
     }
 }
-
-

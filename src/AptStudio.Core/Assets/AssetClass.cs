@@ -4,6 +4,7 @@
 using AptStudio.Core.Animations;
 using AptStudio.Core.Materials;
 using AptStudio.Core.Meshes;
+using AptStudio.Core.Skeletons;
 using AptStudio.Core.Skins;
 using AptStudio.Core.Textures;
 
@@ -24,6 +25,8 @@ public static class AssetClass
         Skin => "Skin_Z",
         Animation => "Animation_Z",
         Material => "Material_Z",
+        MaterialHead.AnimClass => "MaterialAnim_Z",
+        SkeletonHead.SkeletonClass => "Skel_Z",
         _ => $"0x{classHash:X16}",
     };
 }

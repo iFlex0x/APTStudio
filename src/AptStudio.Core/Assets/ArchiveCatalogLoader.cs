@@ -21,13 +21,7 @@ internal sealed record ArchiveCatalogLoad<TEntry, TArchive>(
     int Scanned,
     int Cached);
 
-/// <summary>
-/// Shared archive enumeration and row collection for the material and skeleton
-/// catalogs. The per-format cache remains responsible for its envelope and row
-/// codec; this helper only owns the loop that reports progress, counts cache
-/// hits and scans, and turns one archive failure into a catalog diagnostic.
-/// Texture keeps its external-body handling and is not part of this loop.
-/// </summary>
+// Texture discovery uses its own loop to resolve external bodies.
 internal static class ArchiveCatalogLoader
 {
     public static ArchiveCatalogLoad<TEntry, TArchive> Load<TRow, TEntry, TArchive>(

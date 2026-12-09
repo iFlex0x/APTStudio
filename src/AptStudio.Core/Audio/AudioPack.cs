@@ -20,26 +20,18 @@ public sealed record AudioMediaRef(
     uint Size,
     uint LanguageId);
 
-/// <summary>
-/// An AKPK pack. Media rows come from the header sound table (VO and music
-/// packs) or from each bank's DIDX table (SFX and character packs).
-/// </summary>
+// Media rows come from the header sound table in VO and music packs, and from
+// each bank's DIDX table in SFX and character packs.
 public sealed class AudioPack
 {
     public const int HeaderSize = 0x1C;
     private const uint Magic = 0x4B504B41;
 
-    /// <summary>
-    /// Pack-wide media row ceiling. The measured corpus peaks at 63,505 media
-    /// rows, which leaves about 16x headroom under this format-derived budget.
-    /// The bank row table is capped by the same value.
-    /// </summary>
+    // Resource bound, not a format field; also caps the bank table.
     private const int MaxRows = 1_000_000;
     private const int RowsPerChunk = 4096;
 
-    /// <summary>
-    /// Resource bound for a language name, not a measured format maximum.
-    /// </summary>
+    // Resource bound for a language name, not a format maximum.
     private const int MaxLanguageNameBytes = 4096;
 
     private AudioPack(
@@ -98,7 +90,7 @@ public sealed class AudioPack
         if (version != 1)
         {
             throw new InvalidDataException(
-                $"{System.IO.Path.GetFileName(path)}: AKPK version {version} is not measured.");
+                $"{System.IO.Path.GetFileName(path)}: AKPK version {version} is unsupported.");
         }
 
         long sectionsEnd = HeaderSize + (long)languageSize + bankSize + soundSize;
@@ -116,8 +108,8 @@ public sealed class AudioPack
                 $"{System.IO.Path.GetFileName(path)}: header sizes exceed the file.");
         }
 
-        // The measured corpus counts from byte 4 (the size field itself), so a
-        // pack may declare four fewer bytes than the three sections span.
+        // The size field counts from byte 4, so a pack may declare four fewer
+        // bytes than the three sections span.
         if (headerSize + 4L < sectionsEnd)
         {
             throw new InvalidDataException(
@@ -162,7 +154,6 @@ public sealed class AudioPack
             uint id = BinaryPrimitives.ReadUInt32LittleEndian(rows.AsSpan(i * 8 + 4));
             string name = ReadUtf16(stream, start, size, offset, path);
 
-            // LanguageNames needs unique keys; identical names do not make a duplicate row valid.
             if (!seenIds.Add(id))
             {
                 throw new InvalidDataException(
@@ -252,12 +243,10 @@ public sealed class AudioPack
                     $"{System.IO.Path.GetFileName(path)}: bank 0x{bank.Id:X8} lies outside the file.");
             }
 
-            // The bounded bank count and 32-bit sizes fit in a 64-bit sum.
             work += bank.Size;
         }
 
-        // A structural work budget, not a format field: bank bodies cannot
-        // collectively exceed the file, which also bounds repeated-extent scans.
+        // Structural budget: bank bodies cannot collectively exceed the file.
         if (work > stream.Length)
         {
             throw new InvalidDataException(
@@ -293,7 +282,7 @@ public sealed class AudioPack
             if (count > remainingRows)
             {
                 throw new InvalidDataException(
-                    $"{System.IO.Path.GetFileName(path)}: sound table requests {count} media rows with {media.Count} used and a budget of {MaxRows}.");
+                    $"{System.IO.Path.GetFileName(path)}: sound table requests {count} media rows with {media.Count} used and a limit of {MaxRows}.");
             }
 
             int rowsPerChunk = Math.Min(count, RowsPerChunk);
@@ -402,7 +391,7 @@ public sealed class AudioPack
         if (rowCount > remainingRows)
         {
             throw new InvalidDataException(
-                $"{System.IO.Path.GetFileName(path)}: bank 0x{bank.Id:X8} DIDX table requests {rowCount} rows with {media.Count} used and a budget of {MaxRows}.");
+                $"{System.IO.Path.GetFileName(path)}: bank 0x{bank.Id:X8} DIDX table requests {rowCount} rows with {media.Count} used and a limit of {MaxRows}.");
         }
 
         int rowsPerChunk = (int)Math.Min(rowCount, RowsPerChunk);
